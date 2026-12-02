@@ -1,0 +1,16 @@
+.PHONY: infra api worker worker-gpu gpu-check frontend up down test lint fmt
+
+CELERY = celery -A backend.worker.celery_app:celery_app worker --loglevel=INFO --concurrency=1
+GPU_LIBS = $(shell uv run --group gpu python -c "import site,glob;print(':'.join(glob.glob(site.getsitepackages()[0]+'/nvidia/*/lib')))")
+
+infra:      ; docker compose up -d postgres redis
+api:        ; uv run uvicorn backend.main:app --reload
+worker:     ; uv run $(CELERY)
+worker-gpu: ; LD_LIBRARY_PATH=$(GPU_LIBS) uv run --group gpu $(CELERY)
+gpu-check:  ; LD_LIBRARY_PATH=$(GPU_LIBS) uv run --group gpu python -c "import ctranslate2 as c; print('GPUs:', c.get_cuda_device_count(), c.get_supported_compute_types('cuda'))"
+frontend:   ; API_URL=http://localhost:8000 uv run --group ui streamlit run frontend/app.py
+up:         ; docker compose up --build
+down:       ; docker compose down
+test:       ; uv run pytest -q
+lint:       ; uv run ruff check . && uv run ruff format --check .
+fmt:        ; uv run ruff check --fix . && uv run ruff format .

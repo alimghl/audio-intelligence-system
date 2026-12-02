@@ -1,0 +1,57 @@
+name: audio-intelligence-system
+
+x-backend: &backend
+  build: { context: ., target: backend }
+  env_file: .env
+  environment:                       # container values override localhost ones from .env
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+    DATA_DIR: /data
+    HF_HOME: /models
+    FASTEMBED_CACHE_PATH: /models/fastembed
+    STT_DEVICE: cpu                  # images have no CUDA libs; GPU is a local-dev option
+  volumes:
+    - ./data:/data                   # shared audio + artifacts (S3 in production)
+    - ./models:/models               # model cache, shared with local dev
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  api:
+    <<: *backend
+    ports: ["8000:8000"]
+
+  worker:
+    <<: *backend
+    command: celery -A backend.worker.celery_app:celery_app worker --loglevel=INFO --concurrency=1
+
+  frontend:
+    build: { context: ., target: frontend }
+    environment:
+      API_URL: http://api:8000
+    ports: ["8501:8501"]
+    depends_on: [api]
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+volumes: { pgdata: {} }
