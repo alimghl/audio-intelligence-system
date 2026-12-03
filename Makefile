@@ -1,4 +1,4 @@
-.PHONY: infra api worker worker-gpu gpu-check stt stt-gpu frontend up down test lint fmt
+.PHONY: infra api worker worker-gpu gpu-check stt stt-gpu frontend up down test test-slow lint fmt
 
 CELERY = celery -A backend.worker.celery_app:celery_app worker --loglevel=INFO --concurrency=1
 GPU_LIBS = $(shell uv run --group gpu python -c "import site,glob;print(':'.join(glob.glob(site.getsitepackages()[0]+'/nvidia/*/lib')))")
@@ -14,5 +14,6 @@ frontend:   ; API_URL=http://localhost:8000 uv run --group ui streamlit run fron
 up:         ; docker compose up --build
 down:       ; docker compose down
 test:       ; uv run pytest -q
+test-slow:  ; uv run pytest -q -m slow
 lint:       ; uv run ruff check . && uv run ruff format --check .
 fmt:        ; uv run ruff check --fix . && uv run ruff format .
