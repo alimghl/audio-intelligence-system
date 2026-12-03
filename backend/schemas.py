@@ -74,21 +74,51 @@ class JobCreated(BaseModel):
 
 
 class JobSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)  # build from ORM rows later
-
     job_id: UUID
     filename: str
     status: JobStatus
+    progress: float = Field(ge=0, le=1)
+    duration_s: float | None = None
+    owner: str | None = Field(default=None, description="Username of the uploader")
     created_at: datetime
 
 
 class JobDetail(JobSummary):
-    progress: float = Field(ge=0, le=1)
     stage: str | None = None
     stage_timings: dict[str, float] = Field(default_factory=dict, description="Seconds per stage")
-    duration_s: float | None = None
+    size_bytes: int
     language: str | None = None
+    attempts: int = 0
     error: str | None = None
+    finished_at: datetime | None = None
+
+
+class JobList(BaseModel):
+    items: list[JobSummary]
+
+
+# ---------- Auth ----------
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    username: str
+    full_name: str | None
+    role: Literal["user", "admin"]
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105 - OAuth2 scheme name
+    expires_in: int = Field(description="Seconds until the token expires")
+    user: UserOut
 
 
 class AskRequest(BaseModel):
