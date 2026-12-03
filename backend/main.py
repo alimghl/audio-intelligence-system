@@ -112,6 +112,7 @@ def create_app() -> FastAPI:
 
     app.include_router(auth.router)
     app.include_router(transcriptions.router)
+    app.include_router(transcriptions.media_router)
     return app
 
 

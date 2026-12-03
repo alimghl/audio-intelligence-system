@@ -152,3 +152,34 @@ def test_queue_outage_marks_the_job_failed(
     assert r.status_code == 503
     jobs = api.get("/v1/transcriptions", headers=headers).json()["items"]
     assert [job["status"] for job in jobs] == ["FAILED"]
+
+
+def test_signed_audio_link_works_without_headers_and_supports_seeking(
+    api: TestClient, login: Login, queued: list[UUID], tmp_path: Path
+) -> None:
+    headers = login("alice")
+    job_id = _upload(api, headers, write_wav(tmp_path / "a.wav", 2)).json()["job_id"]
+
+    link = api.get(f"/v1/transcriptions/{job_id}/audio-link", headers=headers).json()
+    full = api.get(link["url"])
+    partial = api.get(link["url"], headers={"Range": "bytes=100-199"})
+
+    assert full.status_code == 200
+    assert full.headers["content-disposition"].startswith("inline")
+    assert partial.status_code == 206
+    assert partial.content == full.content[100:200]
+
+
+def test_tampered_or_expired_audio_links_are_rejected(
+    api: TestClient, login: Login, queued: list[UUID], tmp_path: Path
+) -> None:
+    headers = login("alice")
+    job_id = _upload(api, headers, write_wav(tmp_path / "a.wav", 1)).json()["job_id"]
+    url = api.get(f"/v1/transcriptions/{job_id}/audio-link", headers=headers).json()["url"]
+
+    tampered = url[:-4] + ("0000" if not url.endswith("0000") else "1111")
+    expired = f"/v1/media/{job_id}/audio?expires=1&signature=" + url.rsplit("=", 1)[1]
+
+    assert api.get(tampered).status_code == 403
+    assert api.get(expired).status_code == 403
+    assert api.get(f"/v1/media/{job_id}/audio").status_code == 422

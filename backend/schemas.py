@@ -97,6 +97,11 @@ class JobList(BaseModel):
     items: list[JobSummary]
 
 
+class MediaLink(BaseModel):
+    url: str = Field(description="Path on this API; valid without auth headers until expires_at")
+    expires_at: datetime
+
+
 # ---------- Auth ----------
 
 
