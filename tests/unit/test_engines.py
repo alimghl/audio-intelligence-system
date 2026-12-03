@@ -2,7 +2,7 @@ import wave
 from pathlib import Path
 from types import SimpleNamespace
 
-import av
+import numpy as np
 import pytest
 
 from backend.config import get_settings
@@ -12,6 +12,7 @@ from backend.engines.device import DeviceChoice
 from backend.engines.factory import get_transcriber
 from backend.engines.fake import FakeTranscriber
 from backend.errors import PermanentError, TransientError
+from tests.conftest import requires_ffmpeg
 
 
 def _write_wav(path: Path, seconds: float, rate: int = 16_000) -> Path:
@@ -140,19 +141,35 @@ class _RaisingPipeline:
         raise self.exc
 
 
-@pytest.mark.parametrize(
-    ("exc", "expected"),
-    [
-        (av.error.InvalidDataError(1094995529, "Invalid data found"), PermanentError),
-        (RuntimeError("CUDA failed with error out of memory"), TransientError),
-    ],
-)
-def test_transcribe_maps_errors(tmp_path: Path, exc: Exception, expected: type[Exception]) -> None:
+def test_gpu_errors_are_transient(tmp_path: Path) -> None:
     engine = fw.FasterWhisperTranscriber()
-    engine._pipeline = _RaisingPipeline(exc)  # type: ignore[assignment]
+    engine._pipeline = _RaisingPipeline(RuntimeError("CUDA failed with error out of memory"))  # type: ignore[assignment]
 
-    with pytest.raises(expected):
+    with pytest.raises(TransientError):
         engine.transcribe(_write_wav(tmp_path / "a.wav", 1))
+
+
+def test_load_audio_reads_normalized_wav_directly(tmp_path: Path) -> None:
+    samples = fw.load_audio(_write_wav(tmp_path / "a.wav", 2))
+    assert samples.dtype == np.float32
+    assert len(samples) == 32_000
+
+
+@requires_ffmpeg
+def test_load_audio_decodes_other_formats_with_ffmpeg(tmp_path: Path) -> None:
+    samples = fw.load_audio(_write_wav(tmp_path / "a.wav", 1.5, rate=44_100))
+    assert abs(len(samples) - 24_000) < 50
+
+
+@requires_ffmpeg
+def test_undecodable_audio_is_permanent(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.mp3"
+    broken.write_bytes(b"\x00" * 2048)
+    engine = fw.FasterWhisperTranscriber()
+    engine._pipeline = _RaisingPipeline(AssertionError("must not be reached"))  # type: ignore[assignment]
+
+    with pytest.raises(PermanentError, match="cannot decode audio"):
+        engine.transcribe(broken)
 
 
 def test_transcribe_missing_file_is_permanent(tmp_path: Path) -> None:
