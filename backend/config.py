@@ -1,9 +1,21 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+_DEV_API_KEY = "change-me"
+_DEV_AUTH_SECRET = "dev-only-secret-change-me-before-any-deployment"  # noqa: S105 - placeholder
+
+
+class SeedUser(BaseModel):
+    """A user created at startup if missing. Passwords are hashed before they are stored."""
+
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_.@-]+$")
+    password: SecretStr = Field(min_length=8)
+    role: Literal["user", "admin"] = "user"
+    full_name: str | None = Field(default=None, max_length=128)
 
 
 class Settings(BaseSettings):
@@ -14,9 +26,14 @@ class Settings(BaseSettings):
     # App
     app_env: Literal["local", "test", "prod"] = "local"
     log_level: str = "INFO"
-    api_key: SecretStr = SecretStr("change-me")
+    api_key: SecretStr = SecretStr(_DEV_API_KEY)
     data_dir: Path = Path("./data")
     cors_origins: Annotated[list[str], NoDecode] = []  # comma-separated in .env
+
+    # Auth
+    auth_secret: SecretStr = SecretStr(_DEV_AUTH_SECRET)
+    auth_token_ttl_min: int = Field(default=720, ge=5)
+    seed_users: list[SeedUser] = []  # JSON list in .env
 
     # Infra
     database_url: str = "postgresql+psycopg://app:app@localhost:5432/transcripts"
@@ -30,11 +47,13 @@ class Settings(BaseSettings):
     stt_batch_size: int = 4
     stt_api_base_url: str = "https://api.groq.com/openai/v1"
     stt_api_key: SecretStr | None = None
+    hf_home: Path | None = None  # model cache shared by Docker and local runs
 
     # Limits and chunking
     max_upload_mb: int = 500
     max_duration_s: int = 3 * 60 * 60
     job_chunk_s: int = 600
+    job_max_retries: int = 3
 
     # RAG
     embed_model: str = "BAAI/bge-small-en-v1.5"
@@ -48,6 +67,19 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @model_validator(mode="after")
+    def _no_dev_secrets_in_prod(self) -> Self:
+        if self.app_env == "prod":
+            if self.api_key.get_secret_value() == _DEV_API_KEY:
+                raise ValueError("API_KEY must be changed when APP_ENV=prod")
+            if self.auth_secret.get_secret_value() == _DEV_AUTH_SECRET:
+                raise ValueError("AUTH_SECRET must be set when APP_ENV=prod")
+        return self
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
 
     @property
     def llm_enabled(self) -> bool:

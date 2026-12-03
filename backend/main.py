@@ -2,7 +2,8 @@
 
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
@@ -11,7 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backend.api import auth, transcriptions
 from backend.config import get_settings
+from backend.db.setup import init_db
 from backend.observability import bind_context, clear_context, configure_logging, get_logger
 from backend.schemas import ErrorBody, ErrorResponse
 from backend.security import CurrentPrincipal
@@ -29,6 +32,7 @@ _CODES = {
     415: "unsupported_media_type",
     422: "validation_error",
     429: "rate_limited",
+    503: "service_unavailable",
 }
 
 
@@ -75,11 +79,17 @@ async def _request_context(
     return response
 
 
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    init_db()
+    yield
+
+
 def create_app() -> FastAPI:
     """Build the app. A factory makes tests easy: change settings, then call create_app()."""
     configure_logging()
     settings = get_settings()
-    app = FastAPI(title="Audio Intelligence System", version="0.1.0")
+    app = FastAPI(title="Audio Intelligence System", version="0.1.0", lifespan=_lifespan)
 
     app.middleware("http")(_request_context)
     if settings.cors_origins:  # only needed for a browser SPA (e.g. React) on another origin
@@ -100,6 +110,8 @@ def create_app() -> FastAPI:
     def whoami(principal: CurrentPrincipal) -> dict[str, str]:
         return {"subject": principal.subject, "role": principal.role}
 
+    app.include_router(auth.router)
+    app.include_router(transcriptions.router)
     return app
 
 
