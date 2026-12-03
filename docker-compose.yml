@@ -20,7 +20,7 @@ x-backend: &backend
 services:
   api:
     <<: *backend
-    ports: ["8000:8000"]
+    ports: ["${API_PORT:-8000}:8000"]
 
   worker:
     <<: *backend
@@ -30,7 +30,7 @@ services:
     build: { context: ., target: frontend }
     environment:
       API_URL: http://api:8000
-    ports: ["8501:8501"]
+    ports: ["${UI_PORT:-8501}:8501"]
     depends_on: [api]
 
   postgres:
@@ -39,7 +39,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    ports: ["5432:5432"]
+    ports: ["${PG_PORT:-5432}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
@@ -48,7 +48,7 @@ services:
 
   redis:
     image: redis:8-alpine
-    ports: ["6379:6379"]
+    ports: ["${REDIS_PORT:-6379}:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

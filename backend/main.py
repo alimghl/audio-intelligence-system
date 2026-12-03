@@ -1,8 +1,106 @@
-from fastapi import FastAPI
+"""FastAPI application factory: middleware, error format, routes."""
 
-app = FastAPI(title="Audio Intelligence System", version="0.1.0")
+import re
+import time
+from collections.abc import Awaitable, Callable
+from uuid import uuid4
+
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from backend.config import get_settings
+from backend.observability import bind_context, clear_context, configure_logging, get_logger
+from backend.schemas import ErrorBody, ErrorResponse
+from backend.security import CurrentPrincipal
+
+log = get_logger(__name__)
+
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")  # reject odd values (log injection)
+_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    409: "conflict",
+    413: "payload_too_large",
+    415: "unsupported_media_type",
+    422: "validation_error",
+    429: "rate_limited",
+}
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def _error(status_code: int, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    body = ErrorResponse(error=ErrorBody(code=_CODES.get(status_code, "error"), message=message))
+    return JSONResponse(body.model_dump(), status_code=status_code, headers=headers)
+
+
+def _register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return _error(exc.status_code, str(exc.detail), getattr(exc, "headers", None))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        first = exc.errors()[0] if exc.errors() else {}
+        where = ".".join(str(p) for p in first.get("loc", ()))
+        return _error(422, f"{where}: {first.get('msg', 'invalid request')}")
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(_: Request, exc: Exception) -> JSONResponse:
+        log.exception("unhandled_error")  # full traceback in logs, never in the response
+        return _error(500, "Internal server error")
+
+
+async def _request_context(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Give every request an id, put it in all log lines and in the response header."""
+    incoming = request.headers.get("X-Request-ID", "")
+    request_id = incoming if _REQUEST_ID.match(incoming) else uuid4().hex
+    clear_context()
+    bind_context(request_id=request_id)
+    started = time.perf_counter()
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    log.info(
+        "request",
+        method=request.method,
+        path=request.url.path,
+        status=response.status_code,
+        duration_ms=round((time.perf_counter() - started) * 1000, 1),
+    )
+    return response
+
+
+def create_app() -> FastAPI:
+    """Build the app. A factory makes tests easy: change settings, then call create_app()."""
+    configure_logging()
+    settings = get_settings()
+    app = FastAPI(title="Audio Intelligence System", version="0.1.0")
+
+    app.middleware("http")(_request_context)
+    if settings.cors_origins:  # only needed for a browser SPA (e.g. React) on another origin
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_methods=["GET", "POST"],
+            allow_headers=["X-API-Key", "Authorization", "Content-Type", "X-Request-ID"],
+            expose_headers=["X-Request-ID"],
+        )
+    _register_error_handlers(app)
+
+    @app.get("/health", tags=["ops"])
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/v1/whoami", tags=["ops"])
+    def whoami(principal: CurrentPrincipal) -> dict[str, str]:
+        return {"subject": principal.subject, "role": principal.role}
+
+    return app
+
+
+app = create_app()

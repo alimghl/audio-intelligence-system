@@ -1,9 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_key: SecretStr = SecretStr("change-me")
     data_dir: Path = Path("./data")
+    cors_origins: Annotated[list[str], NoDecode] = []  # comma-separated in .env
 
     # Infra
     database_url: str = "postgresql+psycopg://app:app@localhost:5432/transcripts"
@@ -40,6 +41,13 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     llm_api_key: SecretStr | None = None
     llm_model: str | None = None
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_csv(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
 
     @property
     def llm_enabled(self) -> bool:
