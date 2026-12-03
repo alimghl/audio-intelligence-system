@@ -22,6 +22,7 @@ def get_transcriber() -> Transcriber:
                 device=settings.stt_device,
                 compute_type=settings.stt_compute_type,
                 batch_size=settings.stt_batch_size,
+                download_root=str(settings.hf_home / "hub") if settings.hf_home else None,
             )
         case "openai_compatible":
             raise NotImplementedError("STT_ENGINE=openai_compatible is not implemented yet")

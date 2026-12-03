@@ -1,13 +1,14 @@
 """Local speech-to-text with faster-whisper (CTranslate2), batched for speed."""
 
 import ctypes
+import subprocess  # noqa: S404 - fixed argument list, never a shell
 import sys
 import threading
 import time
+import wave
 from collections.abc import Iterable
 from pathlib import Path
 
-import av
 import numpy as np
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 from faster_whisper.transcribe import Segment as WhisperSegment
@@ -30,6 +31,35 @@ def check_cuda_libs() -> None:
         return
     for name in _CUDA_LIBS:
         ctypes.CDLL(name)
+
+
+def load_audio(path: Path) -> np.ndarray:
+    """Return 16 kHz mono float32 samples, the input format Whisper expects.
+
+    The pipeline always passes normalized 16 kHz mono WAV, which is read directly. Anything
+    else (e.g. a file given to the CLI) is decoded with ffmpeg. We avoid faster-whisper's own
+    PyAV decoder, which is not compatible with PyAV 15+.
+    """
+    try:
+        with wave.open(str(path), "rb") as wav:
+            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (_SAMPLE_RATE, 1, 2):
+                pcm = wav.readframes(wav.getnframes())
+                return np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+    except wave.Error, EOFError:
+        pass  # not a plain PCM WAV; let ffmpeg handle it
+
+    command = [
+        "ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(path),
+        "-f", "s16le", "-ac", "1", "-ar", str(_SAMPLE_RATE), "-",
+    ]  # fmt: skip
+    try:
+        completed = subprocess.run(command, capture_output=True, timeout=1800, check=False)  # noqa: S603
+    except subprocess.TimeoutExpired as exc:
+        raise TransientError("decoding audio timed out") from exc
+    if completed.returncode != 0 or not completed.stdout:
+        detail = completed.stderr.decode(errors="replace").strip().splitlines()
+        raise PermanentError(f"cannot decode audio: {detail[-1] if detail else 'no audio data'}")
+    return np.frombuffer(completed.stdout, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def to_segments(raw: Iterable[WhisperSegment]) -> list[Segment]:
@@ -62,8 +92,10 @@ class FasterWhisperTranscriber:
         device: str = "auto",
         compute_type: str = "auto",
         batch_size: int = 4,
+        download_root: str | None = None,
     ) -> None:
         self._model_name = model
+        self._download_root = download_root
         self._device = device
         self._compute_type = compute_type
         self._batch_size = batch_size
@@ -101,7 +133,10 @@ class FasterWhisperTranscriber:
         """Load the model and run it once on silence, surfacing GPU problems now."""
         started = time.perf_counter()
         model = WhisperModel(
-            self._model_name, device=choice.device, compute_type=choice.compute_type
+            self._model_name,
+            device=choice.device,
+            compute_type=choice.compute_type,
+            download_root=self._download_root,
         )
         silence = np.zeros(_SAMPLE_RATE, dtype=np.float32)
         warmup, _ = model.transcribe(silence, language="en", beam_size=1, vad_filter=False)
@@ -128,19 +163,18 @@ class FasterWhisperTranscriber:
     def transcribe(self, audio_path: Path, *, language: str | None = None) -> Transcription:
         if not audio_path.is_file():
             raise PermanentError(f"audio file not found: {audio_path.name}")
+        samples = load_audio(audio_path)
         pipeline = self._ensure_loaded()
         started = time.perf_counter()
         try:
             raw, info = pipeline.transcribe(
-                str(audio_path),
+                samples,
                 language=language,
                 batch_size=self._batch_size,
                 vad_filter=True,
                 without_timestamps=False,
             )
             segments = to_segments(raw)
-        except av.error.FFmpegError as exc:
-            raise PermanentError(f"cannot decode audio: {exc}") from exc
         except RuntimeError as exc:
             message = str(exc)
             if "CUDA" in message or "out of memory" in message.lower():
