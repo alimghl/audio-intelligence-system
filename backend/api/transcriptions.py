@@ -1,5 +1,7 @@
 import mimetypes
 import re
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -24,17 +26,20 @@ from backend.schemas import (
     JobList,
     JobStatus,
     JobSummary,
+    MediaLink,
     Segment,
     TranscriptResult,
 )
-from backend.security import CurrentPrincipal, Principal
+from backend.security import CurrentPrincipal, Principal, media_signature_valid, sign_media
 from backend.worker.celery_app import TRANSCRIBE_TASK, celery_app
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/v1/transcriptions", tags=["transcriptions"])
+media_router = APIRouter(prefix="/v1/media", tags=["transcriptions"])
 
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
+_AUDIO_LINK_TTL_S = 3600
 
 
 def enqueue(job_id: UUID) -> None:
@@ -176,12 +181,47 @@ def get_result(
 @router.get("/{job_id}/audio")
 def get_audio(job_id: UUID, principal: CurrentPrincipal, session: DbSession) -> FileResponse:
     """The original upload, for playback next to the transcript."""
+    return _audio_file(_visible_job(session, job_id, principal))
+
+
+@router.get("/{job_id}/audio-link")
+def get_audio_link(job_id: UUID, principal: CurrentPrincipal, session: DbSession) -> MediaLink:
+    """A short-lived signed URL for the audio, for players that cannot send auth headers."""
     job = _visible_job(session, job_id, principal)
+    expires_at = int(time.time()) + _AUDIO_LINK_TTL_S
+    signature = sign_media(f"audio:{job.id}", expires_at)
+    return MediaLink(
+        url=f"/v1/media/{job.id}/audio?expires={expires_at}&signature={signature}",
+        expires_at=datetime.fromtimestamp(expires_at, UTC),
+    )
+
+
+@media_router.get("/{job_id}/audio")
+def get_signed_audio(
+    job_id: UUID,
+    session: DbSession,
+    expires: Annotated[int, Query()],
+    signature: Annotated[str, Query(max_length=128)],
+) -> FileResponse:
+    """Serve audio for a signed link. Supports Range requests, so players can seek."""
+    if not media_signature_valid(f"audio:{job_id}", expires, signature):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This audio link is invalid or has expired")
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Transcription not found")
+    return _audio_file(job, inline=True)
+
+
+def _audio_file(job: Job, *, inline: bool = False) -> FileResponse:
     path = storage.original_path(job.id, job.filename)
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio file is no longer available")
-    media_type = mimetypes.guess_type(job.filename)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media_type, filename=job.filename)
+    return FileResponse(
+        path,
+        media_type=mimetypes.guess_type(job.filename)[0] or "application/octet-stream",
+        filename=job.filename,
+        content_disposition_type="inline" if inline else "attachment",
+    )
 
 
 def _visible_job(session: Session, job_id: UUID, principal: Principal) -> Job:

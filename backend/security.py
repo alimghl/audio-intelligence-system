@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -123,6 +124,21 @@ def principal_from_token(token: str) -> Principal:
     if claims["role"] not in ("user", "admin"):
         raise _unauthorized("Invalid or expired token")
     return Principal(subject=claims.get("name", str(user_id)), role=claims["role"], user_id=user_id)
+
+
+# ---------- Signed media links ----------
+
+
+def sign_media(resource: str, expires_at: int) -> str:
+    """Signature for a time-limited link, so a browser <audio> tag can fetch without headers."""
+    key = get_settings().auth_secret.get_secret_value().encode()
+    return hmac.new(key, f"media:{resource}:{expires_at}".encode(), hashlib.sha256).hexdigest()
+
+
+def media_signature_valid(resource: str, expires_at: int, signature: str) -> bool:
+    if expires_at < int(time.time()):
+        return False
+    return hmac.compare_digest(sign_media(resource, expires_at), signature)
 
 
 # ---------- Request dependency ----------
