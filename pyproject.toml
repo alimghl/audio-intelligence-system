@@ -49,6 +49,5 @@ ui = [
     "streamlit>=1.68.0",
 ]
 gpu = [
-    "nvidia-cublas-cu12",
-    "nvidia-cudnn-cu12==9.*",
+    "nvidia-cublas-cu12",  # CTranslate2 loads only libcublas.so.12 at runtime; no cuDNN needed
 ]
