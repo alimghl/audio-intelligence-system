@@ -1,4 +1,4 @@
-"""Overview: a central drop zone, the processing queue and recent results; stats on the right."""
+"""Overview: upload, active work, and concise recently transcribed recordings."""
 
 from html import escape
 
@@ -9,17 +9,14 @@ from common import (
     clock,
     current_user,
     greeting,
-    hours_minutes,
     list_jobs,
     open_recording,
     pill,
     relative,
     section_title,
-    stat,
 )
 from icons import icon
 
-from views.recording import STAGE_LABELS
 from views.upload import upload_form
 
 _POLL_SECONDS = 2
@@ -40,37 +37,33 @@ def render() -> None:
         "line by line.</p></div>"
     )
 
-    main, side = st.columns([2.25, 1], gap="large")
-    with main:
-        with st.container(key="card_upload"):
-            st.html(
-                '<div class="hero-upload">'
-                f'<div class="hero-upload__icon">{icon("upload", 26)}</div>'
-                "<h2>Upload a recording</h2>"
-                "<p>Drag a file here or browse. We will prepare the audio, transcribe it and "
-                "line up every sentence with its timestamp.</p></div>"
+    with st.container(key="card_upload"):
+        st.html(
+            '<div class="hero-upload">'
+            f'<div class="hero-upload__icon">{icon("upload", 26)}</div>'
+            "<h2>Upload a recording</h2>"
+            "<p>Drag a file here or browse. We will prepare the audio, transcribe it and "
+            "line up every sentence with its timestamp.</p></div>"
+        )
+        upload_form("home")
+        st.html(
+            '<div class="formats">MP3 · WAV · M4A · FLAC · OGG · OPUS · WEBM · AAC · WMA'
+            " — up to 500 MB / 3 hours</div>"
+        )
+
+    active = [job for job in jobs if job["status"] in ACTIVE]
+    if active:
+        with st.container(key="card_queue"):
+            st.fragment(_queue, run_every=_POLL_SECONDS)()
+
+    finished = [job for job in jobs if job["status"] == "DONE"][:4]
+    if finished:
+        with st.container(key="card_recent"):
+            section_title(
+                "Recently transcribed", "Select a recording in the left panel to open it."
             )
-            upload_form("home")
-            st.html(
-                '<div class="formats">MP3 · WAV · M4A · FLAC · OGG · OPUS · WEBM · AAC · WMA'
-                " — up to 500 MB / 3 hours</div>"
-            )
-
-        active = [job for job in jobs if job["status"] in ACTIVE]
-        if active:
-            with st.container(key="card_queue"):
-                st.fragment(_queue, run_every=_POLL_SECONDS)()
-
-        finished = [job for job in jobs if job["status"] == "DONE"][:4]
-        if finished:
-            with st.container(key="card_recent"):
-                section_title("Recently transcribed", "Open one to read and play it back.")
-                for job in finished:
-                    _recent_row(job)
-
-    with side:
-        _stats(jobs)
-        _how_it_works()
+            for job in finished:
+                _recent_row(job)
 
 
 def _queue() -> None:
@@ -103,53 +96,27 @@ def _queue() -> None:
 
 
 def _recent_row(job: dict) -> None:
-    name, meta, action = st.columns([3, 2, 1], vertical_alignment="center")
-    name.html(
-        f'<div style="display:flex;gap:.6rem;align-items:center">{icon("file", 17)}'
-        f'<b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-        f"{escape(job['filename'])}</b></div>"
-    )
-    meta.html(
-        f'<span class="chip">{icon("clock", 13, color="#6B7185")}{clock(job["duration_s"])}</span> '
-        f'<span class="chip">{relative(job["created_at"])}</span>'
-    )
-    action.button(
-        "Open",
-        key=f"recent_{job['job_id']}",
-        on_click=open_recording,
-        args=(job["job_id"],),
-        width="stretch",
-    )
-
-
-def _stats(jobs: list[dict]) -> None:
-    done = [job for job in jobs if job["status"] == "DONE"]
-    failed = sum(job["status"] == "FAILED" for job in jobs)
-    audio_s = sum(job["duration_s"] or 0 for job in done)
-    with st.container(key="card_stats"):
-        section_title("Your workspace")
-        st.html(
-            '<div class="stats">'
-            + stat("Recordings", str(len(jobs)))
-            + stat("Transcribed", hours_minutes(audio_s), "of audio")
-            + stat("Ready", str(len(done)))
-            + stat("Failed", str(failed))
-            + "</div>"
+    """One hoverable row: name on the left, duration/age chips and an Open action on the right."""
+    with st.container(key=f"recent-{job['job_id']}"):
+        name, meta, action = st.columns([5, 2.4, 1], vertical_alignment="center", gap="small")
+        name.button(
+            job["filename"],
+            key=f"recent_open_{job['job_id']}",
+            icon=":material/description:",
+            type="tertiary",
+            width="stretch",
+            on_click=open_recording,
+            args=(job["job_id"],),
         )
-
-
-def _how_it_works() -> None:
-    steps = [
-        ("upload", "Upload any common audio or video file."),
-        ("cpu", f"{STAGE_LABELS['normalize']}, then Whisper transcribes it in the background."),
-        ("captions", "Read the transcript; click a line to hear exactly that moment."),
-        ("search", "Search the text and export SRT subtitles or plain text."),
-    ]
-    with st.container(key="card_how"):
-        section_title("How it works")
-        st.html(
-            "".join(
-                f'<div class="tip">{icon(name, 16)}<span>{text}</span></div>'
-                for name, text in steps
-            )
+        meta.html(
+            f'<div class="recent-meta"><span class="chip">{clock(job["duration_s"])}</span>'
+            f'<span class="chip">{relative(job["created_at"])}</span></div>'
+        )
+        action.button(
+            "Open",
+            key=f"recent_go_{job['job_id']}",
+            type="secondary",
+            width="stretch",
+            on_click=open_recording,
+            args=(job["job_id"],),
         )

@@ -1,5 +1,8 @@
+# Deliberately quiet UI: neutral surfaces and one functional accent colour.
+# Streamlit also lets each viewer choose light, dark, or system mode from its menu.
+
 [server]
-maxUploadSize = 500  # MB; keep in line with MAX_UPLOAD_MB on the API
+maxUploadSize = 500
 
 [browser]
 gatherUsageStats = false
@@ -7,26 +10,22 @@ gatherUsageStats = false
 [client]
 toolbarMode = "minimal"
 
-# Light workspace with a dark navigation rail. Palette and spacing follow the
-# open-source shadcn/ui and Tabler dashboards; icons come from Lucide (ISC).
 [theme]
 base = "light"
-primaryColor = "#6C5CE7"
-backgroundColor = "#F6F7FB"
-secondaryBackgroundColor = "#EEF0F6"
-textColor = "#161A2B"
-linkColor = "#6C5CE7"
-borderColor = "#E3E6EF"
+primaryColor = "#0F766E"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F6"
+textColor = "#172033"
+linkColor = "#0F766E"
+borderColor = "#D8E0E8"
 showWidgetBorder = true
-baseRadius = "0.75rem"
-buttonRadius = "0.6rem"
-font = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap, sans-serif"
-headingFont = "'Space Grotesk':https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap, sans-serif"
-codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap, monospace"
+baseRadius = "0.5rem"
+buttonRadius = "0.375rem"
+font = "sans serif"
+showSidebarBorder = true
 
 [theme.sidebar]
-backgroundColor = "#0E1120"
-secondaryBackgroundColor = "#1A1F35"
-textColor = "#D7DBEA"
-borderColor = "#262C45"
-primaryColor = "#8B7CF6"
+primaryColor = "#0F766E"
+backgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#E2E8F0"
+textColor = "#172033"
