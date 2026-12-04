@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from backend.schemas import JobStatus
@@ -53,6 +53,7 @@ class Job(Base):
     duration_s: Mapped[float | None]
     language: Mapped[str | None] = mapped_column(String(8))
     engine: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    quality: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # QualityReport, as JSON
 
     created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
@@ -80,3 +81,19 @@ class SegmentRow(Base):
     avg_logprob: Mapped[float | None]
 
     job: Mapped[Job] = relationship(back_populates="segments")
+
+
+class LogEvent(Base):
+    """One application log line, kept so administrators can read it without server access."""
+
+    __tablename__ = "app_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    level: Mapped[str] = mapped_column(String(10), index=True)
+    service: Mapped[str] = mapped_column(String(16))  # api | worker
+    logger: Mapped[str] = mapped_column(String(96))
+    event: Mapped[str] = mapped_column(String(200))
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    job_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

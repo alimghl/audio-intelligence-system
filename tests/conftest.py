@@ -42,6 +42,7 @@ def test_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
         "DATABASE_URL": f"sqlite:///{tmp_path / 'test.db'}",
         "DATA_DIR": str(tmp_path / "data"),
         "STT_ENGINE": "fake",
+        "LOG_TO_DB": "false",  # tests opt in to the database log sink explicitly
         "SEED_USERS": json.dumps(TEST_USERS),
         "AUTH_SECRET": "test-secret-that-is-long-enough-for-hs256",
     }

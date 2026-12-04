@@ -9,12 +9,19 @@ from backend.schemas import EngineInfo, Segment
 
 @dataclass(frozen=True, slots=True)
 class Transcription:
-    """What every engine returns. Timestamps are seconds from the start of the given file."""
+    """What every engine returns. Timestamps are seconds from the start of the given file.
+
+    The optional fields are the model's own view of the audio. They feed quality checks and
+    may stay None for engines that do not report them.
+    """
 
     segments: list[Segment]
-    language: str | None
+    language: str | None  # the language the text was decoded in (the user's choice, or detected)
     duration: float
     engine: EngineInfo
+    detected_language: str | None = None  # what the model itself believes was spoken
+    language_probability: float | None = None  # confidence in detected_language, 0..1
+    speech_s: float | None = None  # seconds of actual speech after silence removal
 
 
 @runtime_checkable

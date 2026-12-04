@@ -10,8 +10,11 @@ from backend.config import get_settings
 _NOISY = ("uvicorn", "uvicorn.error", "uvicorn.access", "celery", "httpx")
 
 
-def configure_logging() -> None:
-    """Route structlog and stdlib logging (uvicorn, celery, libraries) through one formatter."""
+def configure_logging(service: str = "api") -> None:
+    """Route structlog and stdlib logging (uvicorn, celery, libraries) through one formatter.
+
+    `service` ("api" or "worker") labels the lines stored for the admin log viewer.
+    """
     settings = get_settings()
     pretty = settings.app_env == "local" and sys.stdout.isatty()
 
@@ -42,6 +45,21 @@ def configure_logging() -> None:
 
     root = logging.getLogger()
     root.handlers = [handler]
+    if settings.log_to_db:
+        from backend.logsink import DatabaseLogHandler  # imported here: it needs the database
+
+        db_handler = DatabaseLogHandler(service, level=logging.INFO)
+        db_handler.setFormatter(
+            structlog.stdlib.ProcessorFormatter(
+                foreign_pre_chain=shared,
+                processors=[
+                    structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+                    structlog.processors.dict_tracebacks,
+                    structlog.processors.JSONRenderer(),
+                ],
+            )
+        )
+        root.addHandler(db_handler)
     root.setLevel(settings.log_level.upper())
     for name in _NOISY:  # let library loggers flow to our handler instead of their own
         lib = logging.getLogger(name)

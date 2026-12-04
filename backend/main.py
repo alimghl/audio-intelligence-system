@@ -12,9 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.api import admin, auth, transcriptions
+from backend.api import admin, auth, capabilities, transcriptions
 from backend.config import get_settings
 from backend.db.setup import init_db
+from backend.logsink import prune_logs
 from backend.observability import bind_context, clear_context, configure_logging, get_logger
 from backend.schemas import ErrorBody, ErrorResponse
 from backend.security import CurrentPrincipal
@@ -82,6 +83,11 @@ async def _request_context(
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    settings = get_settings()
+    if settings.log_to_db:
+        pruned = prune_logs(settings.log_retention_days)
+        if pruned:
+            log.info("logs_pruned", removed=pruned)
     yield
 
 
@@ -111,6 +117,7 @@ def create_app() -> FastAPI:
         return {"subject": principal.subject, "role": principal.role}
 
     app.include_router(auth.router)
+    app.include_router(capabilities.router)
     app.include_router(admin.router)
     app.include_router(transcriptions.router)
     app.include_router(transcriptions.media_router)

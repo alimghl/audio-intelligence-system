@@ -17,8 +17,8 @@ from backend.db.session import session_scope
 from backend.engines.base import Transcriber, Transcription
 from backend.engines.factory import get_transcriber
 from backend.observability import get_logger
-from backend.pipeline import audio
-from backend.schemas import JobStatus
+from backend.pipeline import audio, quality
+from backend.schemas import JobStatus, QualityReport
 
 log = get_logger(__name__)
 
@@ -58,8 +58,9 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
     with _stage(job_id, "transcribe", timings):
         result = engine.transcribe(wav, language=language_hint)
 
+    report = quality.assess(result, language_hint)
     with _stage(job_id, "save", timings):
-        _save_result(job_id, result, timings)
+        _save_result(job_id, result, timings, report)
 
     log.info(
         "job_done",
@@ -67,6 +68,16 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
         audio_s=result.duration,
         took_s=round(sum(timings.values()), 2),
     )
+    if report.flags:
+        log.warning(
+            "quality_flagged",
+            flags=[flag.code for flag in report.flags],
+            words=report.metrics.words,
+            words_per_min=report.metrics.words_per_min,
+            language=result.language,
+            detected_language=result.detected_language,
+            language_probability=report.metrics.language_probability,
+        )
 
 
 def mark_failed(job_id: UUID, message: str) -> None:
@@ -110,7 +121,9 @@ def _update(job_id: UUID, **fields: object) -> None:
                 setattr(job, key, value)
 
 
-def _save_result(job_id: UUID, result: Transcription, timings: dict[str, float]) -> None:
+def _save_result(
+    job_id: UUID, result: Transcription, timings: dict[str, float], report: QualityReport
+) -> None:
     with session_scope() as session:
         session.execute(delete(SegmentRow).where(SegmentRow.job_id == job_id))
         session.add_all(
@@ -133,3 +146,4 @@ def _save_result(job_id: UUID, result: Transcription, timings: dict[str, float])
         job.engine = result.engine.model_dump()
         job.finished_at = utcnow()
         job.stage_timings = dict(timings)
+        job.quality = report.model_dump()

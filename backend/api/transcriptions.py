@@ -15,6 +15,7 @@ from backend import storage
 from backend.config import get_settings
 from backend.db.models import Job
 from backend.db.session import DbSession
+from backend.engines.capabilities import effective_capabilities
 from backend.errors import PermanentError
 from backend.observability import bind_context, get_logger
 from backend.pipeline import audio
@@ -27,6 +28,7 @@ from backend.schemas import (
     JobStatus,
     JobSummary,
     MediaLink,
+    QualityReport,
     Segment,
     TranscriptResult,
 )
@@ -56,38 +58,50 @@ def create_transcription(
 ) -> JobCreated:
     """Upload audio and start a background transcription job."""
     settings = get_settings()
+    caps = effective_capabilities(settings)
     filename = Path(file.filename or "").name
-    if Path(filename).suffix.lower() not in audio.SUPPORTED_EXTENSIONS:
-        supported = ", ".join(sorted(audio.SUPPORTED_EXTENSIONS))
+    if Path(filename).suffix.lower() not in caps.formats:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            f"Unsupported file type. Use one of: {supported}",
+            f"Unsupported file type. Use one of: {', '.join(sorted(caps.formats))}",
         )
     language = (language or "").strip().lower() or None
     if language and not _LANGUAGE.match(language):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "language must be an ISO code")
-    if file.size is not None and file.size > settings.max_upload_bytes:
-        raise _too_large(settings.max_upload_mb)
+    if language and language not in caps.languages:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"The speech model '{caps.model}' does not support language '{language}'. "
+            + _supported_languages(caps.languages),
+        )
+    if not language and not caps.auto_detect:
+        only = next(iter(caps.languages))
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"The speech model '{caps.model}' cannot detect the language. Choose '{only}'.",
+        )
+    if file.size is not None and file.size > caps.max_upload_mb * 1024 * 1024:
+        raise _too_large(caps.max_upload_mb)
 
     job_id = uuid4()
     bind_context(job_id=str(job_id))
     destination = storage.original_path(job_id, filename)
     try:
-        size = storage.save_upload(file.file, destination, settings.max_upload_bytes)
+        size = storage.save_upload(file.file, destination, caps.max_upload_mb * 1024 * 1024)
         info = audio.probe(destination)
     except storage.UploadTooLargeError:
         storage.delete_job_files(job_id)
-        raise _too_large(settings.max_upload_mb) from None
+        raise _too_large(caps.max_upload_mb) from None
     except PermanentError as exc:
         storage.delete_job_files(job_id)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc).capitalize()) from exc
 
-    if info.duration_s > settings.max_duration_s:
+    if info.duration_s > caps.max_duration_s:
         storage.delete_job_files(job_id)
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Audio is {info.duration_s / 60:.0f} min long; "
-            f"the limit is {settings.max_duration_s / 60:.0f} min",
+            f"the limit is {caps.max_duration_s / 60:.0f} min",
         )
 
     job = Job(
@@ -140,6 +154,7 @@ def get_transcription(job_id: UUID, principal: CurrentPrincipal, session: DbSess
         attempts=job.attempts,
         error=job.error,
         finished_at=job.finished_at,
+        quality=_quality(job),
     )
 
 
@@ -175,6 +190,7 @@ def get_result(
         engine=EngineInfo.model_validate(job.engine),
         segments=segments,
         chunks=[],
+        quality=_quality(job),
     )
 
 
@@ -241,8 +257,20 @@ def _summary(job: Job) -> JobSummary:
         duration_s=job.duration_s,
         owner=job.owner.username if job.owner else None,
         owner_name=job.owner.full_name if job.owner else None,
+        needs_review=bool(job.quality and job.quality.get("flags")),
         created_at=job.created_at,
     )
+
+
+def _quality(job: Job) -> QualityReport | None:
+    return QualityReport.model_validate(job.quality) if job.quality else None
+
+
+def _supported_languages(languages: dict[str, str]) -> str:
+    """Short enough for an error message: list a few, point to the full list otherwise."""
+    if len(languages) <= 12:
+        return f"Supported: {', '.join(sorted(languages))}"
+    return "See GET /v1/capabilities for the supported languages."
 
 
 def _too_large(limit_mb: int) -> HTTPException:

@@ -209,3 +209,65 @@ def test_factory_faster_whisper_is_lazy(fresh_factory) -> None:
     engine = get_transcriber()
     assert isinstance(engine, fw.FasterWhisperTranscriber)
     assert engine._pipeline is None
+
+
+# ---------- language check ----------
+
+
+class _FakePipeline:
+    """Stands in for faster-whisper's batched pipeline: fixed output, scripted language check."""
+
+    def __init__(self, detected: tuple[str, float] | Exception, info_language: str = "hi") -> None:
+        self.detected = detected
+        self.info = SimpleNamespace(
+            language=info_language,
+            language_probability=1.0,
+            duration=30.0,
+            duration_after_vad=20.0,
+        )
+        self.model = self
+
+    def transcribe(self, *args: object, **kwargs: object):
+        return iter([_raw(0.0, 2.0, "word")]), self.info
+
+    def detect_language(self, *args: object, **kwargs: object):
+        if isinstance(self.detected, Exception):
+            raise self.detected
+        return self.detected[0], self.detected[1], []
+
+
+def _engine_with(pipeline: _FakePipeline) -> fw.FasterWhisperTranscriber:
+    engine = fw.FasterWhisperTranscriber()
+    engine._pipeline = pipeline  # type: ignore[assignment]
+    return engine
+
+
+def test_a_chosen_language_is_cross_checked_against_what_the_model_hears(tmp_path: Path) -> None:
+    engine = _engine_with(_FakePipeline(("en", 0.93)))
+
+    result = engine.transcribe(_write_wav(tmp_path / "a.wav", 1), language="hi")
+
+    assert result.language == "hi"  # decoded as the user asked
+    assert result.detected_language == "en"  # but the model hears English
+    assert result.language_probability == 0.93
+    assert result.speech_s == 20.0
+
+
+def test_automatic_detection_reuses_the_models_own_answer(tmp_path: Path) -> None:
+    pipeline = _FakePipeline(RuntimeError("must not be called"), info_language="ur")
+    pipeline.info.language_probability = 0.88
+
+    result = _engine_with(pipeline).transcribe(_write_wav(tmp_path / "a.wav", 1))
+
+    assert (result.language, result.detected_language) == ("ur", "ur")
+    assert result.language_probability == 0.88
+
+
+def test_a_failing_language_check_never_fails_the_transcription(tmp_path: Path) -> None:
+    engine = _engine_with(_FakePipeline(RuntimeError("encoder exploded")))
+
+    result = engine.transcribe(_write_wav(tmp_path / "a.wav", 1), language="hi")
+
+    assert len(result.segments) == 1
+    assert result.detected_language is None
+    assert result.language_probability is None

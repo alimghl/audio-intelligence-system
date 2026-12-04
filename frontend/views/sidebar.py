@@ -11,6 +11,7 @@ from common import (
     current_user,
     go_dashboard,
     go_home,
+    go_logs,
     is_admin,
     landing_view,
     list_jobs,
@@ -114,6 +115,7 @@ def render() -> None:
             current = st.session_state.get("view") or landing_view()
             if is_admin():
                 _nav_link("Dashboard", "dashboard", ":material/monitoring:", current, go_dashboard)
+                _nav_link("Logs", "logs", ":material/receipt_long:", current, go_logs)
             _nav_link("Overview", "home", ":material/space_dashboard:", current, go_home)
 
         with st.container(key="sidebar_recordings"):
@@ -184,7 +186,7 @@ def _recordings(polling: bool, collapsed: bool) -> None:
 def _reveal_selected() -> None:
     """Scroll the selected recording into view in the sidebar list (once per selection)."""
     view = st.session_state.get("view", "home")
-    if view in ("home", "dashboard") or st.session_state.get("_revealed") == view:
+    if view in ("home", "dashboard", "logs") or st.session_state.get("_revealed") == view:
         return
     st.session_state["_revealed"] = view
     _run_script(

@@ -150,12 +150,25 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .stat__hint { font-size: .72rem; color: var(--muted); }
 
 .stats--6 { grid-template-columns: repeat(6, 1fr); margin-bottom: .9rem; }
-@media (max-width: 1200px) { .stats--6 { grid-template-columns: repeat(3, 1fr); } }
+.stats--5 { grid-template-columns: repeat(5, 1fr); margin-bottom: .9rem; }
+@media (max-width: 1200px) { .stats--6, .stats--5 { grid-template-columns: repeat(3, 1fr); } }
 .avatar--sm { width: 28px; height: 28px; font-size: .7rem; flex-shrink: 0; }
 .who { display: flex; align-items: center; gap: .55rem; min-width: 0; }
 .who b { display: block; font-size: .85rem; color: var(--ink); line-height: 1.15; }
 .who span { font-size: .74rem; color: var(--muted); }
 .muted { color: var(--muted); font-size: .82rem; }
+.notice { border-radius: 12px; padding: .75rem .9rem; margin-bottom: .7rem; border: 1px solid #F5D9A8; background: #FFF7E6; color: #5A3A05; font-size: .86rem; }
+.notice--error { border-color: #F6C6C2; background: var(--bad-soft); color: #7A1710; }
+.notice__title { font-weight: 700; margin-bottom: .25rem; display: flex; align-items: center; gap: .4rem; }
+.notice ul { margin: .2rem 0 0 1.1rem; padding: 0; }
+.notice li { margin: .15rem 0; }
+.flagdot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: #F79009; margin-right: .35rem; }
+.logrow { display: grid; grid-template-columns: 9.5rem 4.2rem 3.8rem 1fr; gap: .6rem; padding: .35rem .2rem; border-bottom: 1px solid #EEF2F6; font-size: .8rem; align-items: baseline; }
+.logrow .ts, .logrow .svc { color: var(--muted); font-family: 'JetBrains Mono', monospace; font-size: .72rem; }
+.logrow .lvl { font-weight: 700; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; }
+.lvl--info { color: #175CD3; } .lvl--warning { color: #B54708; } .lvl--error, .lvl--critical { color: #B42318; } .lvl--debug { color: var(--idle); }
+.logrow .evt b { color: var(--ink); }
+.logrow .kv-inline { color: var(--muted); font-family: 'JetBrains Mono', monospace; font-size: .72rem; word-break: break-word; }
 .th { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .dtable { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .dtable th { text-align: left; font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .45rem .6rem; border-bottom: 1px solid var(--line); }

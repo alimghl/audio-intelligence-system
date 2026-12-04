@@ -2,13 +2,15 @@
 
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import func, or_, select
 
-from backend.db.models import Job, User
+from backend.db.models import Job, LogEvent, User
 from backend.db.session import DbSession
-from backend.schemas import AdminOverview, DailyUsage, JobStatus, UserUsage
+from backend.logsink import LEVELS
+from backend.schemas import AdminOverview, DailyUsage, JobStatus, LogEntry, LogList, UserUsage
 from backend.security import CurrentPrincipal
 
 router = APIRouter(prefix="/v1/admin", tags=["admin"])
@@ -22,11 +24,22 @@ def _utc(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
-@router.get("/overview")
-def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
-    """Usage totals, a 14-day trend and a per-user breakdown. Admins and service clients only."""
+def _require_admin(principal: CurrentPrincipal) -> None:
     if not principal.sees_all_jobs:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Administrator access required")
+
+
+def _percentile(values: list[float], share: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(share * len(ordered)))]
+
+
+@router.get("/overview")
+def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
+    """Usage, performance and quality metrics. Admins and service clients only."""
+    _require_admin(principal)
 
     users = list(session.scalars(select(User).order_by(User.username)))
     jobs = list(session.scalars(select(Job)))
@@ -59,6 +72,21 @@ def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
             )
         )
 
+    done_jobs = [job for job in jobs if job.status == JobStatus.DONE]
+    flag_counts = Counter(
+        flag["code"] for job in done_jobs for flag in (job.quality or {}).get("flags", [])
+    )
+    processing_total = sum(durations)
+    audio_total = sum(
+        job.duration_s or 0 for job in done_jobs if job.started_at and job.finished_at
+    )
+    day_ago = datetime.now(UTC) - timedelta(days=1)
+    log_errors = session.scalar(
+        select(func.count())
+        .select_from(LogEvent)
+        .where(LogEvent.level.in_(("error", "critical")), LogEvent.ts >= day_ago)
+    )
+
     return AdminOverview(
         users=len(users),
         jobs=len(jobs),
@@ -74,4 +102,59 @@ def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
         ],
         languages=dict(Counter(job.language for job in jobs if job.language).most_common(6)),
         per_user=sorted(per_user, key=lambda row: row.jobs, reverse=True),
+        flagged=sum(bool(job.quality and job.quality.get("flags")) for job in done_jobs),
+        flag_counts=dict(flag_counts.most_common()),
+        retried=sum(job.attempts > 1 for job in jobs),
+        realtime_factor=round(audio_total / processing_total, 1) if processing_total else None,
+        p95_processing_s=_percentile(durations, 0.95),
+        log_errors_24h=log_errors or 0,
+    )
+
+
+@router.get("/logs")
+def logs(
+    principal: CurrentPrincipal,
+    session: DbSession,
+    level: Annotated[str, Query(description="Minimum level")] = "info",
+    service: Annotated[str | None, Query(pattern="^(api|worker)$")] = None,
+    job_id: Annotated[str | None, Query(max_length=36)] = None,
+    q: Annotated[str | None, Query(max_length=100, description="Text in the event name")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    before_id: Annotated[int | None, Query(description="Only entries older than this id")] = None,
+) -> LogList:
+    """Recent application log lines, newest first. Admins and service clients only."""
+    _require_admin(principal)
+    level = level.lower()
+    if level not in LEVELS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"level must be one of {LEVELS}")
+
+    query = select(LogEvent).where(LogEvent.level.in_(LEVELS[LEVELS.index(level) :]))
+    if service:
+        query = query.where(LogEvent.service == service)
+    if job_id:
+        query = query.where(LogEvent.job_id == job_id)
+    if q:
+        query = query.where(or_(LogEvent.event.ilike(f"%{q}%"), LogEvent.request_id == q))
+    if before_id:
+        query = query.where(LogEvent.id < before_id)
+    rows = list(session.scalars(query.order_by(LogEvent.id.desc()).limit(limit + 1)))
+
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return LogList(
+        items=[
+            LogEntry(
+                id=row.id,
+                ts=_utc(row.ts),
+                level=row.level,
+                service=row.service,
+                logger=row.logger,
+                event=row.event,
+                request_id=row.request_id,
+                job_id=row.job_id,
+                data=row.data or {},
+            )
+            for row in rows
+        ],
+        next_before_id=rows[-1].id if more else None,
     )

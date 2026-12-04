@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # App
     app_env: Literal["local", "test", "prod"] = "local"
     log_level: str = "INFO"
+    log_to_db: bool = True  # also store logs in the database for the admin log viewer
+    log_retention_days: int = Field(default=14, ge=1)
     api_key: SecretStr = SecretStr(_DEV_API_KEY)
     data_dir: Path = Path("./data")
     cors_origins: Annotated[list[str], NoDecode] = []  # comma-separated in .env

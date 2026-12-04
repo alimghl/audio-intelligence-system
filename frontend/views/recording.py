@@ -159,7 +159,22 @@ def _transcript(job: dict) -> None:
     except ApiError as exc:
         st.error(exc.message)
         return
+    _quality_notice(result.get("quality"))
     transcript_player.render(result["segments"], audio_url, result["duration"], height=660)
+
+
+def _quality_notice(quality: dict | None) -> None:
+    """Explain why a finished transcript should be double-checked, in plain words."""
+    flags = (quality or {}).get("flags") or []
+    if not flags:
+        return
+    worst = "error" if any(flag["severity"] == "error" for flag in flags) else "warning"
+    items = "".join(f"<li>{escape(flag['message'])}</li>" for flag in flags)
+    st.html(
+        f'<div class="notice notice--{worst}"><div class="notice__title">'
+        f"{icon('alert', 15, color='currentColor')}This transcript needs a closer look</div>"
+        f"<ul>{items}</ul></div>"
+    )
 
 
 # ---------- right panel ----------

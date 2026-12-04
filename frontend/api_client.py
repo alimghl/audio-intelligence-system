@@ -36,6 +36,13 @@ class ApiClient:
     def admin_overview(self) -> dict[str, Any]:
         return self._request("GET", "/v1/admin/overview")
 
+    def capabilities(self) -> dict[str, Any]:
+        return self._request("GET", "/v1/capabilities")
+
+    def admin_logs(self, **filters: Any) -> dict[str, Any]:
+        params = {key: value for key, value in filters.items() if value not in (None, "")}
+        return self._request("GET", "/v1/admin/logs", params=params)
+
     def get_job(self, job_id: str) -> dict[str, Any]:
         return self._request("GET", f"/v1/transcriptions/{job_id}")
 

@@ -54,6 +54,33 @@ class EngineInfo(BaseModel):
     compute_type: str
 
 
+class QualityFlag(BaseModel):
+    """Something about a transcript that a person should look at."""
+
+    code: str = Field(description="Stable identifier, e.g. too_few_words")
+    severity: Literal["warning", "error"]
+    message: str = Field(description="Readable explanation, safe to show to users")
+
+
+class QualityMetrics(BaseModel):
+    words: int
+    words_per_min: float
+    speech_ratio: float | None = Field(default=None, description="Share of the audio with speech")
+    mean_logprob: float | None = None
+    low_confidence_share: float = Field(description="Share of segments the model was unsure of")
+    detected_language: str | None = None
+    language_probability: float | None = None
+
+
+class QualityReport(BaseModel):
+    flags: list[QualityFlag]
+    metrics: QualityMetrics
+
+    @property
+    def needs_review(self) -> bool:
+        return bool(self.flags)
+
+
 class TranscriptResult(BaseModel):
     """Full pipeline result: returned by GET /result?format=json."""
 
@@ -63,6 +90,7 @@ class TranscriptResult(BaseModel):
     engine: EngineInfo
     segments: list[Segment]
     chunks: list[Chunk]
+    quality: QualityReport | None = None
 
 
 # ---------- API contract ----------
@@ -81,6 +109,7 @@ class JobSummary(BaseModel):
     duration_s: float | None = None
     owner: str | None = Field(default=None, description="Username of the uploader")
     owner_name: str | None = Field(default=None, description="Full name of the uploader")
+    needs_review: bool = Field(default=False, description="The transcript has quality flags")
     created_at: datetime
 
 
@@ -92,6 +121,7 @@ class JobDetail(JobSummary):
     attempts: int = 0
     error: str | None = None
     finished_at: datetime | None = None
+    quality: QualityReport | None = None
 
 
 class JobList(BaseModel):
@@ -128,6 +158,48 @@ class AdminOverview(BaseModel):
     daily: list[DailyUsage] = Field(description="Last 14 days, oldest first")
     languages: dict[str, int]
     per_user: list[UserUsage]
+    flagged: int = Field(description="Finished jobs whose transcript has quality flags")
+    flag_counts: dict[str, int] = Field(description="How often each quality flag was raised")
+    retried: int = Field(description="Jobs that needed more than one attempt")
+    realtime_factor: float | None = Field(
+        description="Seconds of audio transcribed per second of processing"
+    )
+    p95_processing_s: float | None
+    log_errors_24h: int = Field(description="Error-level log lines in the last 24 hours")
+
+
+class LanguageOption(BaseModel):
+    code: str
+    name: str
+
+
+class CapabilitiesOut(BaseModel):
+    """What this deployment accepts. Clients should build their pickers from this."""
+
+    engine: str
+    model: str
+    formats: list[str] = Field(description="Accepted file extensions, with the dot")
+    languages: list[LanguageOption]
+    auto_detect: bool = Field(description="Whether the language can be left for the model to find")
+    max_upload_mb: int
+    max_duration_s: int
+
+
+class LogEntry(BaseModel):
+    id: int
+    ts: datetime
+    level: str
+    service: str
+    logger: str
+    event: str
+    request_id: str | None = None
+    job_id: str | None = None
+    data: dict = Field(default_factory=dict, description="Remaining structured fields")
+
+
+class LogList(BaseModel):
+    items: list[LogEntry]
+    next_before_id: int | None = Field(description="Pass as before_id to load older entries")
 
 
 class MediaLink(BaseModel):

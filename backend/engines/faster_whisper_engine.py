@@ -181,12 +181,20 @@ class FasterWhisperTranscriber:
                 raise TransientError(f"GPU error during transcription: {message}") from exc
             raise
 
+        detected, probability = info.language, info.language_probability
+        if language:
+            # With a language given the model does not identify one, so ask it separately.
+            # This is what lets us warn when the wrong language was chosen.
+            detected, probability = self._identify_language(samples)
+
         log.info(
             "stt_transcribed",
             audio_s=round(info.duration, 1),
             speech_s=round(info.duration_after_vad, 1),
             segments=len(segments),
             language=info.language,
+            detected_language=detected,
+            language_probability=round(probability, 3) if probability is not None else None,
             took_s=round(time.perf_counter() - started, 2),
         )
         return Transcription(
@@ -194,4 +202,19 @@ class FasterWhisperTranscriber:
             language=info.language,
             duration=round(info.duration, 3),
             engine=self.info,
+            detected_language=detected,
+            language_probability=round(probability, 4) if probability is not None else None,
+            speech_s=round(info.duration_after_vad, 3),
         )
+
+    def _identify_language(self, samples: np.ndarray) -> tuple[str | None, float | None]:
+        """Ask the model what language it hears. Never fails the job: this is only a check."""
+        try:
+            pipeline = self._ensure_loaded()
+            code, probability, _ = pipeline.model.detect_language(
+                samples, vad_filter=True, language_detection_segments=2
+            )
+        except Exception as exc:
+            log.warning("language_check_failed", error=str(exc))
+            return None, None
+        return code, float(probability)

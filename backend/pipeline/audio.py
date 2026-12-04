@@ -9,9 +9,11 @@ from backend.errors import PermanentError, TransientError
 
 SAMPLE_RATE = 16_000
 
-# What we accept at upload time. ffprobe has the final say on whether it is really audio.
+# Audio formats ffmpeg can decode for us. Video containers are deliberately not accepted:
+# uploading a video just to throw away its picture wastes bandwidth. ffprobe still has the
+# final say on whether a file is really audio.
 SUPPORTED_EXTENSIONS = frozenset(
-    {".aac", ".flac", ".m4a", ".mp3", ".mp4", ".oga", ".ogg", ".opus", ".wav", ".webm", ".wma"}
+    {".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm", ".wma"}
 )
 
 _PROBE_TIMEOUT_S = 30
