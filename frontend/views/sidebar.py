@@ -9,7 +9,10 @@ from common import (
     STATUS,
     clock,
     current_user,
+    go_dashboard,
     go_home,
+    is_admin,
+    landing_view,
     list_jobs,
     open_recording,
     relative,
@@ -108,7 +111,9 @@ def render() -> None:
                 help="New transcription",
             ):
                 upload_dialog()
-            current = st.session_state.get("view", "home")
+            current = st.session_state.get("view") or landing_view()
+            if is_admin():
+                _nav_link("Dashboard", "dashboard", ":material/monitoring:", current, go_dashboard)
             _nav_link("Overview", "home", ":material/space_dashboard:", current, go_home)
 
         with st.container(key="sidebar_recordings"):
@@ -141,7 +146,11 @@ def _recordings(polling: bool, collapsed: bool) -> None:
             icon=":material/search:",
         )
         if query:
-            jobs = [job for job in jobs if query.lower() in job["filename"].lower()]
+            jobs = [
+                job
+                for job in jobs
+                if query.lower() in f"{job['filename']} {job['owner'] or ''}".lower()
+            ]
         st.html(f'<div class="nav-label">Recordings · {len(jobs)}</div>')
         _run_script(_LIVE_SEARCH)
         if not jobs:
@@ -153,6 +162,8 @@ def _recordings(polling: bool, collapsed: bool) -> None:
         _, _, material_icon, _ = STATUS[job["status"]]
         key = f"{'navon' if selected else 'nav'}-{job['job_id']}"
         label = job["filename"]
+        if is_admin() and job["owner"]:
+            label = f"{label} · @{job['owner']}"
         if job["status"] in ACTIVE:
             label = f"{label} · {int(job['progress'] * 100)}%"
         if st.button(
@@ -173,7 +184,7 @@ def _recordings(polling: bool, collapsed: bool) -> None:
 def _reveal_selected() -> None:
     """Scroll the selected recording into view in the sidebar list (once per selection)."""
     view = st.session_state.get("view", "home")
-    if view == "home" or st.session_state.get("_revealed") == view:
+    if view in ("home", "dashboard") or st.session_state.get("_revealed") == view:
         return
     st.session_state["_revealed"] = view
     _run_script(

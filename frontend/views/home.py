@@ -9,6 +9,7 @@ from common import (
     clock,
     current_user,
     greeting,
+    is_admin,
     list_jobs,
     open_recording,
     pill,
@@ -56,14 +57,18 @@ def render() -> None:
         with st.container(key="card_queue"):
             st.fragment(_queue, run_every=_POLL_SECONDS)()
 
-    finished = [job for job in jobs if job["status"] == "DONE"][:4]
-    if finished:
+    admin = is_admin()
+    recent = jobs[:6] if admin else [job for job in jobs if job["status"] == "DONE"][:4]
+    if recent:
         with st.container(key="card_recent"):
-            section_title(
-                "Recently transcribed", "Select a recording in the left panel to open it."
-            )
-            for job in finished:
-                _recent_row(job)
+            if admin:
+                section_title("Recent uploads", "The latest recordings from all users.")
+            else:
+                section_title(
+                    "Recently transcribed", "Select a recording in the left panel to open it."
+                )
+            for job in recent:
+                _recent_row(job, admin)
 
 
 def _queue() -> None:
@@ -95,10 +100,10 @@ def _queue() -> None:
         )
 
 
-def _recent_row(job: dict) -> None:
+def _recent_row(job: dict, admin: bool = False) -> None:
     """One hoverable row: name on the left, duration/age chips and an Open action on the right."""
     with st.container(key=f"recent-{job['job_id']}"):
-        name, meta, action = st.columns([5, 2.4, 1], vertical_alignment="center", gap="small")
+        name, meta, action = st.columns([4, 3.4, 1], vertical_alignment="center", gap="small")
         name.button(
             job["filename"],
             key=f"recent_open_{job['job_id']}",
@@ -108,8 +113,11 @@ def _recent_row(job: dict) -> None:
             on_click=open_recording,
             args=(job["job_id"],),
         )
+        who = f'<span class="chip">@{escape(job["owner"] or "deleted")}</span>' if admin else ""
+        state = pill(job["status"]) if admin else ""
         meta.html(
-            f'<div class="recent-meta"><span class="chip">{clock(job["duration_s"])}</span>'
+            f'<div class="recent-meta">{who}{state}'
+            f'<span class="chip">{clock(job["duration_s"])}</span>'
             f'<span class="chip">{relative(job["created_at"])}</span></div>'
         )
         action.button(
