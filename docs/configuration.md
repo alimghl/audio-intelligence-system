@@ -24,6 +24,8 @@ Settings are validated when the application starts. An invalid value (for exampl
 |---|---|---|
 | `APP_ENV` | `local` | `local`, `test` or `prod`. In `prod` the application refuses to start while `API_KEY` is still `change-me` or `AUTH_SECRET` is unset (the built-in development value). The `AUTH_SECRET` placeholder in `.env.example` is not detected, so always replace it. In `local` with a terminal attached, logs are printed in a readable format instead of JSON. |
 | `LOG_LEVEL` | `INFO` | Standard Python level: `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
+| `LOG_TO_DB` | `true` | Also store INFO-and-above log lines in the database, for the administrator log viewer and `GET /v1/admin/logs`. |
+| `LOG_RETENTION_DAYS` | `14` | How long stored log lines are kept. Minimum 1. |
 | `API_KEY` | `change-me` | Secret for service clients, sent as `X-API-Key`. |
 | `DATA_DIR` | `./data` | Where uploads and converted audio are stored. Containers use `/data`, mapped to `./data`. The API and the worker must share it. |
 | `CORS_ORIGINS` | empty | Comma-separated list of origins allowed to call the API from a browser, for example `http://localhost:3000`. Leave empty unless a browser app on another origin calls the API directly. The bundled web app does not need it. |
@@ -67,7 +69,7 @@ Compose replaces `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME` and `STT_DEV
 | Variable | Default | Description |
 |---|---|---|
 | `STT_ENGINE` | `faster_whisper` | `faster_whisper` runs Whisper on this machine; `fake` returns a fixed transcript without a model and is intended for tests. |
-| `STT_MODEL` | `small` | Whisper model name, for example `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Larger models are more accurate and slower. `small` downloads about 480 MB on first use. |
+| `STT_MODEL` | `small` | Whisper model name, for example `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Larger models are more accurate and slower. `small` downloads about 480 MB on first use. English-only variants (`small.en` and so on) accept only English and cannot detect the language; the web app and the upload endpoint follow automatically (see [`GET /v1/capabilities`](api.md#get-v1capabilities)). |
 | `STT_DEVICE` | `auto` | `auto` uses a GPU when available and falls back to the CPU, `cpu` forces the CPU, `cuda` requires a GPU and fails if it cannot be used. Containers always run on the CPU. |
 | `STT_COMPUTE_TYPE` | `auto` | Numeric precision. `auto` selects `int8` on CPU and `int8_float16` on GPU. An unsupported choice falls back to that default with a warning. |
 | `STT_BATCH_SIZE` | `4` | Audio segments processed together. Higher values use more memory and can be faster. If a GPU runs out of memory, the job is retried; lower this value to avoid it. |
@@ -103,16 +105,13 @@ Set on the `frontend` service in `docker-compose.yml`; override them when runnin
 
 ## Reserved settings
 
-These settings are defined for features that are planned but not built yet. They have no effect.
+These are defined for features that are planned but not built yet. Setting them has no effect today.
 
-| Variable | Default | Description |
+| Variable | Default | Planned use |
 |---|---|---|
-| `EMBED_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model. |
-| `LLM_BASE_URL` | set in `backend/config.py` | Language-model API address. |
-| `LLM_API_KEY` | unset | Language-model API key. |
-| `LLM_MODEL` | unset | Language-model ID. |
-| `FASTEMBED_CACHE_PATH` | `./models/fastembed` (from `.env.example`) | Embedding model cache. Compose sets it to `/models/fastembed`. |
-| `ORT_DISABLE_TELEMETRY` | `1` (from `.env.example`) | Turns off ONNX Runtime telemetry. |
+| `EMBED_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model for question answering |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | set in `backend/config.py`, unset, unset | The language model for answers to questions about a transcript |
+| `FASTEMBED_CACHE_PATH`, `ORT_DISABLE_TELEMETRY` | `./models/fastembed`, `1` | Embedding model cache and telemetry switch |
 
 ## Production checklist
 

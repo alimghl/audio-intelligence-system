@@ -8,6 +8,15 @@
 
 ## Running locally
 
+### Docker with live reload
+
+```bash
+cp .env.example .env
+make dev
+```
+
+`make dev` uses `docker-compose.dev.yml` to mount `backend/`, `frontend/`, and `.streamlit/` for live reload.
+
 ### Native processes + Docker infra
 
 ```bash
@@ -22,19 +31,19 @@ make frontend   # Streamlit UI (:8501)
 
 | Target | Purpose |
 |---|---|
-| `make up` / `make down` | Run Docker stack (standard build / stop) |
+| `make dev` / `make up` / `make down` | Run Docker stack (live reload / standard build / stop) |
 | `make infra` | Start only PostgreSQL and Redis |
 | `make api`, `make worker`, `make frontend` | Run app services locally |
 | `make worker-gpu`, `make gpu-check` | Run local worker with CUDA libraries (`gpu` group) / verify CTranslate2 GPU |
 | `make stt FILE=...`, `make stt-gpu FILE=...` | Run the STT engine CLI directly without API/DB |
-| `make test` | Run fast test suite (SQLite + `fake` engine) |
+| `make test` | Run the fast test suite (SQLite + `fake` engine) |
 | `make test-slow` | Run integration tests (`samples/jfk.flac` with `tiny.en`) |
 | `make lint`, `make fmt` | Ruff lint + format check / auto-fix |
 
 ## Testing
 
-- **Unit (`tests/unit/`):** config, schemas, engines, audio, pipeline, DB setup. Audio tests skip automatically if `ffmpeg` is missing.
-- **API (`tests/unit/`):** FastAPI `TestClient` against temporary SQLite + `fake` engine.
+- **Unit (`tests/unit/`):** config, schemas, engines, audio, quality rules, pipeline, DB setup and the transcript player. Audio tests skip automatically if `ffmpeg` is missing.
+- **API (`tests/unit/`, `test_*_api.py`):** FastAPI `TestClient` against temporary SQLite + `fake` engine.
 - **Integration (`tests/integration/`):** marked `slow`; requires `samples/jfk.flac` (git-ignored) and downloads `tiny.en` on first run.
 
 ## Using a local NVIDIA GPU
@@ -55,6 +64,7 @@ Application settings are defined in `backend/config.py`; Compose and web-app var
 - **User seeding:** `SEED_USERS` only inserts accounts that do not yet exist; changing passwords/roles in `.env` does not update existing DB rows.
 - **Browser audio playback:** `PUBLIC_API_URL` must be reachable from the user's browser (Compose sets `http://localhost:${API_PORT:-8000}` for the frontend container).
 - **Compose overrides:** `docker-compose.yml` overrides `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME`, and `STT_DEVICE` inside containers.
+- **Database logs:** `LOG_TO_DB=true` writes INFO+ structured logs to `app_logs` (pruned after `LOG_RETENTION_DAYS`); `GET /health` and successful job status polls are excluded.
 
 ## Extending the system
 

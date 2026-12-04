@@ -35,8 +35,9 @@ Stop with `docker compose down` (add `-v` to wipe the PostgreSQL volume).
 ## Key capabilities
 
 - **Async transcription pipeline:** uploads are validated synchronously (extension allow-list, streaming byte cap, `ffprobe` audio/duration check), saved to disk, and queued by job ID (`202 Accepted`).
-- **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU) and `fake` (deterministic test double).
-- **Interactive web app:** upload recordings, track per-stage progress, click any segment to seek audio via signed Range-capable URLs, search transcripts, export SRT/TXT/JSON, and view admin metrics.
+- **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU) and `fake` (deterministic test double). Capabilities are published at `GET /v1/capabilities` so the UI and upload validator share one source of truth.
+- **Quality checks:** completed transcripts are flagged (without failing the job) for empty output, excessive silence, low word count, low segment confidence, repetition loops, or language mismatch.
+- **Interactive web app:** upload recordings, track per-stage progress, click any segment to seek audio via signed Range-capable URLs, search transcripts, export SRT/TXT/JSON, and view admin metrics and structured DB logs.
 - **Auth & roles:** salted `scrypt` passwords, HS256 Bearer tokens for users (`user` / `admin`), and `X-API-Key` for service clients. Regular users see only their own jobs; other users' job IDs return `404`.
 
 ## API quick example
@@ -74,10 +75,10 @@ make worker     # Celery worker (or `make worker-gpu` for local CUDA)
 make frontend   # Streamlit UI (:8501)
 ```
 
-Run tests and linting (backend tests use SQLite + `fake` engine):
+Run tests and linting (tests use SQLite + `fake` engine):
 
 ```bash
-make test       # unit tests (excludes slow real-model tests)
+make test       # fast test suite (excludes slow real-model tests)
 make lint       # ruff check + format check
 ```
 
@@ -85,17 +86,18 @@ make lint       # ruff check + format check
 
 ```text
 backend/
-  api/            FastAPI routes (auth, transcriptions, admin)
+  api/            FastAPI routes (auth, transcriptions, capabilities, admin)
   db/             SQLAlchemy 2 models, sessions, startup seeding
   engines/        Transcriber protocol, faster-whisper, fake
-  pipeline/       ffprobe/ffmpeg audio prep, runner, SRT
+  pipeline/       ffprobe/ffmpeg audio prep, runner, quality, SRT
   worker/         Celery app and retry-aware task wrapper
   config.py       pydantic-settings configuration
+  logsink.py      Database log sink for admin log viewer
   security.py     scrypt hashing, JWTs, HMAC media links, Principal dependency
   schemas.py      Pydantic v2 API contracts
   main.py         App factory, X-Request-ID middleware, unified error handler
 frontend/         Streamlit client (talks to REST API only)
-tests/            Unit and integration suites
+tests/            Unit and API tests (unit/), slow integration tests (integration/)
 docs/             Architecture, API, configuration, development, operations and security guides
 ```
 
@@ -115,4 +117,4 @@ docs/             Architecture, API, configuration, development, operations and 
 - **Local file storage:** `./data` is mounted as a shared volume between API and worker; multi-host deployments require shared/object storage.
 - **Browser session state:** Streamlit stores the auth token in session state, so a page refresh signs out.
 - **Containers run on CPU:** Docker images omit CUDA libraries; run `make worker-gpu` on the host for GPU transcription.
-- **Planned:** long-audio chunking, CI workflow, and transcript Q&A with `[mm:ss]` citations.
+- **Planned:** CI workflow and transcript Q&A with `[mm:ss]` citations.

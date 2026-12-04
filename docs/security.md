@@ -60,7 +60,7 @@ Two credential types are accepted by the same dependency (`get_principal` in `ba
 - Ownership is checked on every authenticated route that takes a job ID (status, result, audio, audio link). Another user's recording returns `404`, identical to a missing one, so IDs cannot be probed.
 - Lists are filtered in the database query for regular users, not after the fact.
 - Uploads made with an API key have no owner and are visible only to administrators and service clients.
-- The admin endpoint (`/v1/admin/overview`) is limited to administrators and service clients; the **Dashboard** page to administrators.
+- The admin endpoints (`/v1/admin/overview`, `/v1/admin/logs`) are limited to administrators and service clients; the **Dashboard** and **Logs** pages to administrators.
 
 ---
 
@@ -99,6 +99,7 @@ Anyone who has the URL can fetch the audio until it expires, so do not paste it 
 - Responses use one error format and never contain stack traces. Unexpected exceptions return `500` with a generic message; the traceback is logged with the request ID.
 - Passwords and tokens are not logged. Login logs record only success or failure (and the user ID on success).
 - Every response carries `X-Request-ID`, so a user's report can be matched to the log lines of that request.
+- Log lines stored in the database for the admin log viewer are the same structured lines written to stdout, so they contain no passwords, tokens or transcript text. Query strings are not logged, so signed audio URLs never reach them.
 
 ---
 
