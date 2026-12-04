@@ -29,7 +29,8 @@ services:
   frontend:
     build: { context: ., target: frontend }
     environment:
-      API_URL: http://api:8000
+      API_URL: http://api:8000                                   # server-side calls
+      PUBLIC_API_URL: http://localhost:${API_PORT:-8000}         # links the browser opens (audio)
     ports: ["${UI_PORT:-8501}:8501"]
     depends_on: [api]
 
