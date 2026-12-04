@@ -219,7 +219,7 @@ def _details(job: dict) -> None:
             )
 
     timings = job["stage_timings"] or {}
-    if timings and st.session_state["user"].get("role") == "super_admin":
+    if timings and st.session_state["user"].get("role") == "admin":
         with st.expander("System diagnostics", expanded=False):
             total = sum(timings.values())
             section_title("Processing time", f"{total:.1f} s total")
