@@ -65,8 +65,21 @@ def open_recording(job_id: str) -> None:
     st.session_state.view = job_id
 
 
+def is_admin() -> bool:
+    return st.session_state.get("user", {}).get("role") == "admin"
+
+
+def landing_view() -> str:
+    """Administrators land on the dashboard, everyone else on the upload page."""
+    return "dashboard" if is_admin() else "home"
+
+
 def go_home() -> None:
     st.session_state.view = "home"
+
+
+def go_dashboard() -> None:
+    st.session_state.view = "dashboard"
 
 
 def sign_out() -> None:
@@ -81,6 +94,11 @@ def sign_out() -> None:
 @st.cache_data(ttl=3, show_spinner=False)
 def list_jobs(token: str) -> list[dict[str, Any]]:
     return client().list_jobs()
+
+
+@st.cache_data(ttl=5, show_spinner=False)
+def admin_overview(token: str) -> dict[str, Any]:
+    return client().admin_overview()
 
 
 @st.cache_data(ttl=600, max_entries=32, show_spinner=False)
@@ -114,6 +132,14 @@ def clock(seconds: float | None) -> str:
     hours, rest = divmod(int(seconds), 3600)
     minutes, secs = divmod(rest, 60)
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+
+
+def short_duration(seconds: float | None) -> str:
+    """42.4 -> '42 s', 95 -> '1 min 35 s'."""
+    if seconds is None:
+        return "–"
+    minutes, secs = divmod(round(seconds), 60)
+    return f"{minutes} min {secs} s" if minutes else f"{secs} s"
 
 
 def hours_minutes(seconds: float) -> str:

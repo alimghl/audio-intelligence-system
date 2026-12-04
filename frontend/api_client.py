@@ -33,6 +33,9 @@ class ApiClient:
     def list_jobs(self) -> list[dict[str, Any]]:
         return self._request("GET", "/v1/transcriptions")["items"]
 
+    def admin_overview(self) -> dict[str, Any]:
+        return self._request("GET", "/v1/admin/overview")
+
     def get_job(self, job_id: str) -> dict[str, Any]:
         return self._request("GET", f"/v1/transcriptions/{job_id}")
 

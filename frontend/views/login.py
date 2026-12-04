@@ -1,6 +1,6 @@
 import streamlit as st
 from api_client import ApiError
-from common import client
+from common import client, landing_view
 from icons import icon
 
 _FEATURES = [
@@ -67,7 +67,7 @@ def _sign_in_form() -> None:
             else:
                 st.session_state.token = session["access_token"]
                 st.session_state.user = session["user"]
-                st.session_state.view = "home"
+                st.session_state.view = landing_view()
                 st.rerun()
 
     st.html(
