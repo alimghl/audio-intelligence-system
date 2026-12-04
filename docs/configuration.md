@@ -1,0 +1,131 @@
+# Configuration
+
+All configuration comes from environment variables. For local and Docker use, put them in a `.env` file in the repository root; copy [`.env.example`](../.env.example) to start. Real environment variables take precedence over `.env`.
+
+Settings are validated when the application starts. An invalid value (for example `STT_DEVICE=gpu` or malformed `SEED_USERS`) stops the process with a message that names the setting, rather than failing later.
+
+## Contents
+
+- [Application](#application)
+- [Authentication and users](#authentication-and-users)
+- [Infrastructure](#infrastructure)
+- [Speech-to-text](#speech-to-text)
+- [Limits and job handling](#limits-and-job-handling)
+- [Docker Compose host ports](#docker-compose-host-ports)
+- [Web app](#web-app)
+- [Reserved settings](#reserved-settings)
+- [Production checklist](#production-checklist)
+
+---
+
+## Application
+
+| Variable | Default | Description |
+|---|---|---|
+| `APP_ENV` | `local` | `local`, `test` or `prod`. In `prod` the application refuses to start while `API_KEY` or `AUTH_SECRET` still hold their placeholder values. In `local` with a terminal attached, logs are printed in a readable format instead of JSON. |
+| `LOG_LEVEL` | `INFO` | Standard Python level: `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
+| `API_KEY` | `change-me` | Secret for service clients, sent as `X-API-Key`. |
+| `DATA_DIR` | `./data` | Where uploads and converted audio are stored. Containers use `/data`, mapped to `./data`. The API and the worker must share it. |
+| `CORS_ORIGINS` | empty | Comma-separated list of origins allowed to call the API from a browser, for example `http://localhost:3000`. Leave empty unless a browser app on another origin calls the API directly. The bundled web app does not need it. |
+
+## Authentication and users
+
+| Variable | Default | Description |
+|---|---|---|
+| `AUTH_SECRET` | development placeholder | Key that signs login tokens and audio links. Use a long random value, for example `openssl rand -hex 32`. Changing it signs everyone out and invalidates outstanding audio links. |
+| `AUTH_TOKEN_TTL_MIN` | `720` | Token lifetime in minutes (12 hours). Minimum 5. |
+| `SEED_USERS` | empty | JSON list of accounts created on start-up if they do not exist. See below. |
+
+### `SEED_USERS`
+
+```
+SEED_USERS='[{"username": "admin", "password": "a-long-password", "role": "admin", "full_name": "Administrator"},
+             {"username": "demo", "password": "another-password", "role": "user", "full_name": "Demo User"}]'
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `username` | yes | 3 to 64 characters from `a-z A-Z 0-9 _ . @ -` |
+| `password` | yes | At least 8 characters. Stored only as a salted hash. |
+| `role` | no | `user` (default) or `admin` |
+| `full_name` | no | Up to 128 characters, shown in the web app |
+
+**Important:** seeding only creates users that do not exist yet. **Editing a password or role in `SEED_USERS` later has no effect on an account that already exists.** To change an existing password, see [Changing a password](security.md#changing-a-password).
+
+## Infrastructure
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | `postgresql+psycopg://app:app@localhost:5432/transcripts` | SQLAlchemy URL of the database. Compose overrides it to point at the `postgres` container. |
+| `REDIS_URL` | `redis://localhost:6379/0` | Celery broker. Compose overrides it to the `redis` container. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `app`, `app`, `transcripts` | Credentials and database name used to create the Compose database. Compose builds the container's `DATABASE_URL` from them. |
+
+Compose replaces `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME` and `STT_DEVICE` inside the API and worker containers, so the localhost values in `.env` are used only when you run the processes directly on your machine.
+
+## Speech-to-text
+
+| Variable | Default | Description |
+|---|---|---|
+| `STT_ENGINE` | `faster_whisper` | `faster_whisper` or `fake`. `fake` returns a fixed transcript without a model and is intended for tests. `openai_compatible` is accepted but not implemented. |
+| `STT_MODEL` | `small` | Whisper model name, for example `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Larger models are more accurate and slower. `small` downloads about 480 MB on first use. |
+| `STT_DEVICE` | `auto` | `auto` uses a GPU when available and falls back to the CPU, `cpu` forces the CPU, `cuda` requires a GPU and fails if it cannot be used. Containers always run on the CPU. |
+| `STT_COMPUTE_TYPE` | `auto` | Numeric precision. `auto` selects `int8` on CPU and `int8_float16` on GPU. An unsupported choice falls back to that default with a warning. |
+| `STT_BATCH_SIZE` | `4` | Audio segments processed together. Higher values use more memory and can be faster. If a GPU runs out of memory, the job is retried; lower this value to avoid it. |
+| `HF_HOME` | unset | Model cache. Models are stored under `<HF_HOME>/hub`. Compose and `.env.example` use `./models` so containers and local runs share downloads. |
+
+## Limits and job handling
+
+| Variable | Default | Description |
+|---|---|---|
+| `MAX_UPLOAD_MB` | `500` | Largest accepted upload. Enforced while the file streams in. The web app has its own matching limit (`maxUploadSize` in `.streamlit/config.toml`); raise both together. |
+| `MAX_DURATION_S` | `10800` | Longest accepted recording in seconds (3 hours). |
+| `JOB_MAX_RETRIES` | `3` | Retries after a temporary failure, so up to four attempts in total. Delays are 10 s, 20 s, 40 s and so on, up to 5 minutes. |
+
+## Docker Compose host ports
+
+These only change which port is published on your machine; services still talk to each other on the fixed internal ports.
+
+| Variable | Default | Service |
+|---|---|---|
+| `API_PORT` | `8000` | API and Swagger UI |
+| `UI_PORT` | `8501` | Web app |
+| `PG_PORT` | `5432` | PostgreSQL |
+| `REDIS_PORT` | `6379` | Redis |
+
+Run `./scripts/check_ports.sh` to see whether these are free. It checks Linux, Docker and, under WSL, Windows listeners, and suggests the next free port for any conflict.
+
+## Web app
+
+Set on the `frontend` service in `docker-compose.yml`; override them when running the web app yourself.
+
+| Variable | Default | Description |
+|---|---|---|
+| `API_URL` | `http://localhost:8000` | Address the web app server uses to call the API. In Compose: `http://api:8000`. |
+| `PUBLIC_API_URL` | same as `API_URL` | Address the **browser** uses to fetch audio from signed links. It must be reachable from the user's machine, so in Compose it is `http://localhost:${API_PORT}`. Set it to the public API address when deploying elsewhere. |
+
+## Reserved settings
+
+These are defined for features that are planned but not built yet. Setting them has no effect today.
+
+| Variable | Default | Planned use |
+|---|---|---|
+| `JOB_CHUNK_S` | `600` | Length of chunks when splitting long recordings |
+| `EMBED_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model for question answering |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Gemini endpoint, unset, unset | An OpenAI-compatible model for generated answers |
+| `STT_API_BASE_URL`, `STT_API_KEY` | Groq endpoint, unset | The unimplemented `openai_compatible` speech engine |
+| `FASTEMBED_CACHE_PATH`, `ORT_DISABLE_TELEMETRY` | `./models/fastembed`, `1` | Embedding model cache and telemetry switch |
+
+---
+
+## Production checklist
+
+Before exposing the system to anyone else:
+
+- [ ] Set `APP_ENV=prod`. The application then refuses to run with placeholder secrets.
+- [ ] Set `API_KEY` and `AUTH_SECRET` to long random values (`openssl rand -hex 32`). Keep them out of version control; `.env` is already git-ignored.
+- [ ] Replace the example passwords in `SEED_USERS` before the first start. Later changes do not apply to existing accounts.
+- [ ] Change the database credentials (`POSTGRES_PASSWORD`) and do not publish `PG_PORT` and `REDIS_PORT` on a public interface.
+- [ ] Put the API and web app behind a reverse proxy that terminates HTTPS, and set `PUBLIC_API_URL` to the public API address.
+- [ ] Decide whether `/docs`, `/redoc` and `/openapi.json` should be public; they currently are. See [security](security.md#known-limitations).
+- [ ] Back up the `pgdata` volume and `./data`. See [operations](operations.md#backups).
+- [ ] Set `CORS_ORIGINS` only if a browser app on another origin calls the API.
