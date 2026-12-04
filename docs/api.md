@@ -480,6 +480,7 @@ Usage across all users. Administrators and service clients only; regular users r
   "flag_counts": { "low_confidence": 2, "language_mismatch": 1 },
   "retried": 1,
   "realtime_factor": 7.4,
+  "speed_device": "cpu",
   "p95_processing_s": 48.2,
   "log_errors_24h": 0
 }
@@ -495,7 +496,8 @@ Usage across all users. Administrators and service clients only; regular users r
 | `per_user` | One row per account, busiest first |
 | `flagged`, `flag_counts` | Finished jobs with [quality flags](#quality-flags), and how often each flag was raised |
 | `retried` | Jobs that needed more than one attempt |
-| `realtime_factor` | Seconds of audio transcribed per second of processing; `null` before any job has finished |
+| `realtime_factor` | Seconds of audio transcribed per second of processing, counting only jobs that ran on `speed_device`; `null` before any job has finished |
+| `speed_device` | The device (`cpu` or `cuda`) of the most recent finished job. CPU and GPU speeds differ by an order of magnitude, so they are never averaged together. |
 | `p95_processing_s` | 95th-percentile processing time |
 | `log_errors_24h` | Error-level log lines in the last 24 hours |
 

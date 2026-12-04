@@ -146,6 +146,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: .6rem; }
 .stat { padding: .75rem .8rem; border-radius: 12px; background: #F8F9FC; border: 1px solid #EDEFF5; }
 .stat__label { font-size: .72rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.stat__chip { margin-left: .45rem; padding: .05rem .45rem; border-radius: 999px; font-size: .64rem; font-weight: 700; letter-spacing: .06em; color: var(--accent); background: var(--accent-soft); vertical-align: 1px; }
 .stat__value { font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 700; color: var(--ink); margin-top: .1rem; }
 .stat__hint { font-size: .72rem; color: var(--muted); }
 

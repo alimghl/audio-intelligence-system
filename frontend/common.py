@@ -194,10 +194,12 @@ def pill(status: str) -> str:
     return f'<span class="pill pill--{modifier}">{mark}{label}</span>'
 
 
-def stat(label: str, value: str, hint: str = "") -> str:
+def stat(label: str, value: str, hint: str = "", chip: str | None = None) -> str:
+    """A metric tile. `chip` adds a small tag next to the label, e.g. CPU or GPU."""
     hint_html = f'<div class="stat__hint">{escape(hint)}</div>' if hint else ""
+    chip_html = f'<span class="stat__chip">{escape(chip)}</span>' if chip else ""
     return (
-        f'<div class="stat"><div class="stat__label">{escape(label)}</div>'
+        f'<div class="stat"><div class="stat__label">{escape(label)}{chip_html}</div>'
         f'<div class="stat__value">{escape(value)}</div>{hint_html}</div>'
     )
 

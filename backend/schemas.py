@@ -162,7 +162,12 @@ class AdminOverview(BaseModel):
     flag_counts: dict[str, int] = Field(description="How often each quality flag was raised")
     retried: int = Field(description="Jobs that needed more than one attempt")
     realtime_factor: float | None = Field(
-        description="Seconds of audio transcribed per second of processing"
+        description="Seconds of audio transcribed per second of processing, "
+        "for the device named in `speed_device`"
+    )
+    speed_device: str | None = Field(
+        description="Device (`cpu` or `cuda`) the latest finished job ran on; "
+        "`realtime_factor` only counts jobs on this device"
     )
     p95_processing_s: float | None
     log_errors_24h: int = Field(description="Error-level log lines in the last 24 hours")

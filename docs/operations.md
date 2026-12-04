@@ -138,7 +138,7 @@ The models folder needs no backup; models are downloaded again when needed.
 ## Scaling
 
 - **More throughput:** each worker handles one job at a time. Run more workers with `docker compose up -d --scale worker=2`. Every worker process loads its own copy of the model, so memory use grows with the count.
-- **Faster jobs:** use a smaller `STT_MODEL` or a GPU (see [development](development.md#using-a-local-nvidia-gpu)). Containers run on the CPU; a GPU worker runs outside Docker. The dashboard's **Speed** card shows how many seconds of audio are transcribed per second.
+- **Faster jobs:** use a smaller `STT_MODEL` or a GPU (see [development](development.md#using-a-local-nvidia-gpu)). Containers run on the CPU; a GPU worker runs outside Docker. The dashboard's **Speed** card shows how many seconds of audio are transcribed per second and whether that figure comes from CPU or GPU jobs.
 - **More than one host:** the API and workers share `./data` as a local folder. Spreading them across machines needs shared storage such as a network volume or object storage.
 
 ---

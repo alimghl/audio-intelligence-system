@@ -20,6 +20,7 @@ from common import (
     stat,
 )
 
+_DEVICE_LABELS = {"cpu": "CPU", "cuda": "GPU"}
 FLAG_LABELS = {
     "empty_transcript": "No speech recognised",
     "too_few_words": "Too few words",
@@ -113,10 +114,11 @@ def _metrics(data: dict) -> None:
 def _health(data: dict) -> None:
     """Second row: signals that something needs attention."""
     speed = f"{data['realtime_factor']}×" if data["realtime_factor"] else "–"
+    device = _DEVICE_LABELS.get(data.get("speed_device") or "")
     cards = [
         stat("Flagged transcripts", str(data["flagged"]), "worth a second look"),
         stat("Retried jobs", str(data["retried"]), "needed more than one attempt"),
-        stat("Speed", speed, "audio time per processing time"),
+        stat("Speed", speed, "audio time per processing time", chip=device),
         stat("Slowest 5%", short_duration(data["p95_processing_s"]), "95th percentile"),
         stat("Errors, 24 h", str(data["log_errors_24h"]), "see the Logs page"),
     ]

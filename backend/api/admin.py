@@ -36,6 +36,23 @@ def _percentile(values: list[float], share: float) -> float | None:
     return ordered[min(len(ordered) - 1, int(share * len(ordered)))]
 
 
+def _speed(done_jobs: list[Job]) -> tuple[float | None, str | None]:
+    """Audio seconds per processing second, for the device the latest job ran on.
+
+    CPU and GPU runs differ a lot, so they are never averaged together: the figure always
+    describes one device, and the device is returned so the dashboard can say which.
+    """
+    timed = [job for job in done_jobs if job.started_at and job.finished_at and job.engine]
+    if not timed:
+        return None, None
+    latest = max(timed, key=lambda job: _utc(job.finished_at))
+    device = latest.engine.get("device")
+    same = [job for job in timed if job.engine.get("device") == device]
+    processing = sum((_utc(job.finished_at) - _utc(job.started_at)).total_seconds() for job in same)
+    audio = sum(job.duration_s or 0 for job in same)
+    return (round(audio / processing, 1) if processing else None), device
+
+
 @router.get("/overview")
 def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
     """Usage, performance and quality metrics. Admins and service clients only."""
@@ -76,10 +93,7 @@ def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
     flag_counts = Counter(
         flag["code"] for job in done_jobs for flag in (job.quality or {}).get("flags", [])
     )
-    processing_total = sum(durations)
-    audio_total = sum(
-        job.duration_s or 0 for job in done_jobs if job.started_at and job.finished_at
-    )
+    realtime_factor, speed_device = _speed(done_jobs)
     day_ago = datetime.now(UTC) - timedelta(days=1)
     log_errors = session.scalar(
         select(func.count())
@@ -105,7 +119,8 @@ def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
         flagged=sum(bool(job.quality and job.quality.get("flags")) for job in done_jobs),
         flag_counts=dict(flag_counts.most_common()),
         retried=sum(job.attempts > 1 for job in jobs),
-        realtime_factor=round(audio_total / processing_total, 1) if processing_total else None,
+        realtime_factor=realtime_factor,
+        speed_device=speed_device,
         p95_processing_s=_percentile(durations, 0.95),
         log_errors_24h=log_errors or 0,
     )

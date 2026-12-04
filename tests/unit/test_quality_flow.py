@@ -1,6 +1,7 @@
 """A flagged transcript, end to end: worker -> database -> API -> admin metrics."""
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -108,4 +109,32 @@ def test_overview_reports_retries_and_speed(
 
     assert data["retried"] == 1
     assert data["realtime_factor"] is not None
+    assert data["speed_device"] == "cpu"  # the fake engine reports cpu
     assert data["p95_processing_s"] is not None
+
+
+def test_speed_describes_one_device_and_never_mixes_cpu_with_gpu(
+    api: TestClient, login: Login, queued: list[UUID], tmp_path: Path
+) -> None:
+    for name in ("old.wav", "new.wav"):
+        _upload(api, login("alice"), write_wav(tmp_path / name, 12))
+    for job_id in queued:
+        process_job(job_id, transcriber=FakeTranscriber(segment_s=2))
+    long_ago = datetime.now(UTC) - timedelta(hours=2)
+    with session_scope() as session:
+        old = session.get_one(Job, queued[0])
+        old.engine = {**old.engine, "device": "cuda"}
+        old.started_at, old.finished_at = long_ago, long_ago + timedelta(seconds=1)
+        old.duration_s = 3600  # a huge factor that would dominate if it were averaged in
+
+    data = api.get("/v1/admin/overview", headers=login("root")).json()
+
+    assert data["speed_device"] == "cpu"  # the most recent job ran on cpu
+    assert data["realtime_factor"] < 1000  # and the cuda job is not part of the figure
+
+
+def test_speed_is_empty_before_any_job_has_finished(api: TestClient, login: Login) -> None:
+    data = api.get("/v1/admin/overview", headers=login("root")).json()
+
+    assert data["realtime_factor"] is None
+    assert data["speed_device"] is None
