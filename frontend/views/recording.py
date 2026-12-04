@@ -179,7 +179,7 @@ def _details(job: dict) -> None:
             if (c := transcript_player.confidence(seg.get("avg_logprob"))) is not None
             and c < transcript_player.LOW_CONFIDENCE
         )
-        with st.container(key="card_summary"):
+        with st.expander("Transcript overview", expanded=True):
             section_title("Summary")
             st.html(
                 '<div class="stats">'
@@ -190,7 +190,7 @@ def _details(job: dict) -> None:
                 + "</div>"
             )
 
-        with st.container(key="card_export"):
+        with st.expander("Export", expanded=False):
             section_title("Export")
             stem = job["filename"].rsplit(".", 1)[0]
             st.download_button(
@@ -219,10 +219,10 @@ def _details(job: dict) -> None:
             )
 
     timings = job["stage_timings"] or {}
-    if timings:
-        with st.container(key="card_timing"):
+    if timings and st.session_state["user"].get("role") == "super_admin":
+        with st.expander("System diagnostics", expanded=False):
             total = sum(timings.values())
-            section_title("Processing time", f"{total:.1f} s in total")
+            section_title("Processing time", f"{total:.1f} s total")
             longest = max(timings.values()) or 1
             st.html(
                 '<div class="timing">'
@@ -249,6 +249,6 @@ def _details(job: dict) -> None:
             ("Runs on", f"{escape(engine['device']).upper()} · {escape(engine['compute_type'])}")
         )
     rows.append(("Job ID", f'<span class="mono">{escape(job["job_id"][:8])}…</span>'))
-    with st.container(key="card_file"):
+    with st.expander("File details", expanded=False):
         section_title("Details")
         st.html('<dl class="kv">' + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows) + "</dl>")

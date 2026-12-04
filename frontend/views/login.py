@@ -21,7 +21,7 @@ def render() -> None:
 def _hero_html() -> str:
     features = "".join(
         '<div class="login-feature"><div class="login-feature__icon">'
-        f"{icon(name, 17, color='#C4BBFF')}</div>"
+        f"{icon(name, 17, color='#0F766E')}</div>"
         f"<div><b>{title}</b><span>{text}</span></div></div>"
         for name, title, text in _FEATURES
     )

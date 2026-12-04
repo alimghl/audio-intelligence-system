@@ -31,7 +31,7 @@ _PATHS = {
 
 
 def icon(
-    name: str, size: int = 18, stroke: float = 2.0, css_class: str = "", color: str = "#6C5CE7"
+    name: str, size: int = 18, stroke: float = 2.0, css_class: str = "", color: str = "#0F766E"
 ) -> str:
     """Return the icon as an <img> with an SVG data URI.
 
