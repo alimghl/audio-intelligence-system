@@ -240,6 +240,7 @@ def _summary(job: Job) -> JobSummary:
         progress=job.progress,
         duration_s=job.duration_s,
         owner=job.owner.username if job.owner else None,
+        owner_name=job.owner.full_name if job.owner else None,
         created_at=job.created_at,
     )
 

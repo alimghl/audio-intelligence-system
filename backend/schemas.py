@@ -80,6 +80,7 @@ class JobSummary(BaseModel):
     progress: float = Field(ge=0, le=1)
     duration_s: float | None = None
     owner: str | None = Field(default=None, description="Username of the uploader")
+    owner_name: str | None = Field(default=None, description="Full name of the uploader")
     created_at: datetime
 
 
@@ -95,6 +96,38 @@ class JobDetail(JobSummary):
 
 class JobList(BaseModel):
     items: list[JobSummary]
+
+
+class UserUsage(BaseModel):
+    username: str
+    full_name: str | None
+    role: Literal["user", "admin"]
+    jobs: int
+    done: int
+    failed: int
+    audio_s: float
+    storage_bytes: int
+    last_upload_at: datetime | None
+
+
+class DailyUsage(BaseModel):
+    date: str = Field(description="ISO date (UTC)")
+    jobs: int
+    audio_min: float
+
+
+class AdminOverview(BaseModel):
+    users: int
+    jobs: int
+    done: int
+    failed: int
+    active: int
+    audio_s: float = Field(description="Total seconds of audio transcribed successfully")
+    storage_bytes: int
+    avg_processing_s: float | None = Field(description="Mean time from start to finish")
+    daily: list[DailyUsage] = Field(description="Last 14 days, oldest first")
+    languages: dict[str, int]
+    per_user: list[UserUsage]
 
 
 class MediaLink(BaseModel):
