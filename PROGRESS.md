@@ -20,7 +20,7 @@ _Last updated: 2026-12-03_
 | Q&A over transcripts (embeddings, pgvector, citations) | ⬜ Not started |
 | CI, README, demo | ⬜ Not started |
 
-**Health:** `make test` → 77 passed, 1 deselected (slow real-model test). `make lint` → clean.
+**Health:** `make test` → 80 passed, 1 deselected (slow real-model test). `make lint` → clean.
 
 **Verified with real audio:** an 88 s call recording (`assets/sample.mp3`) went through the Docker stack end to end (upload → normalize → Whisper `small` on CPU → 32 timestamped lines, English detected) in 18 s, and the subtitle page plays the selected line.
 
@@ -71,6 +71,7 @@ Local development without Docker for the app processes: `make infra`, then `make
 - `POST /v1/auth/login` returns a signed JWT (HS256, `AUTH_SECRET`, `AUTH_TOKEN_TTL_MIN`). `GET /v1/auth/me` returns the profile.
 - One `get_principal()` dependency accepts either a Bearer token (users) or `X-API-Key` (service clients).
 - Roles: `user` sees only their own recordings; `admin` and service clients see all.
+- `GET /v1/admin/overview` (admin and service clients only) returns totals, a 14-day upload trend, detected languages and per-user usage ([backend/api/admin.py](backend/api/admin.py)). Job summaries carry the uploader's username and full name.
 
 ### Database
 - SQLAlchemy 2 models ([backend/db/models.py](backend/db/models.py)): `users`, `jobs` (status, stage, progress, per-stage timings, attempts, error, duration, language, engine) and `segments`.
@@ -93,13 +94,14 @@ Local development without Docker for the app processes: `make infra`, then `make
 - `Transcriber` protocol, batched faster-whisper with fine-grained timestamps, audio read directly from the normalized WAV (ffmpeg for other inputs; faster-whisper's PyAV decoder breaks on PyAV 15+), `STT_DEVICE=auto` GPU→CPU fallback, error mapping to the retry policy, deterministic fake engine, cached lazy factory, CLI (`make stt FILE=...`).
 
 ### Streamlit UI
-- App shell modelled on open-source dashboards (shadcn/ui, Tabler) with Lucide icons: dark navigation sidebar, light workspace, right-hand detail panel and a status footer. Fonts: Plus Jakarta Sans (text), Space Grotesk (headings), JetBrains Mono (timestamps). Theme in [.streamlit/config.toml](.streamlit/config.toml).
-- Sign-in: split screen with a product panel and the form; the sidebar is hidden until signed in.
-- Sidebar: "New transcription" (opens an upload dialog), overview link, searchable list of recordings with status icon, duration and age (live while jobs run), user card and sign-out.
-- Overview: a central drop zone with language choice, a live "Processing now" queue, recently transcribed files, and workspace stats plus a how-it-works panel on the right.
+- Quiet light theme: neutral surfaces, one teal accent and the system font. Lucide icons. Theme in [.streamlit/config.toml](.streamlit/config.toml), shared CSS in [frontend/styles.py](frontend/styles.py).
+- Sign-in: split screen with a product panel and the form; the sidebar is hidden until signed in. Administrators land on the dashboard, everyone else on the upload page.
+- Sidebar: a full-height column with "New transcription" (opens an upload dialog), navigation, a recordings list that filters while you type, and the account card (avatar, name, sign-out) pinned to the bottom. It collapses to an icon rail; hovering the logo in the rail expands it again.
+- Overview: a central drop zone with language choice, a live "Processing now" queue and recent recordings as hoverable rows with an Open button. Administrators see recent uploads from all users, with the uploader and status.
+- Dashboard (administrators only): headline metrics, uploads per day, languages, per-user usage and a filterable table of every recording with its uploader and status ([frontend/views/dashboard.py](frontend/views/dashboard.py)).
 - Recording page: header with status and file chips; while processing, a five-step live stepper (uploaded → preparing audio → loading model → transcribing → saving) with timings; when done, the interactive transcript.
 - Transcript player ([frontend/transcript_player.py](frontend/transcript_player.py)): custom audio bar with seek track and speed control, click any line to play it from its exact start, the current line highlights and the list follows playback, instant search with highlighted matches, keyboard shortcuts, and amber markers on lines Whisper was unsure about. Audio streams from a signed API link with Range support, so seeking works on long files.
-- Right panel: summary (lines, words, pace, lines to review), exports (SRT, TXT, JSON), per-stage processing time and job details (model, device, attempts).
+- Right panel (collapsible sections): summary (lines, words, pace, lines to review), exports (SRT, TXT, JSON), per-stage processing time for administrators and job details (model, device, attempts).
 - The UI only talks to the API ([frontend/api_client.py](frontend/api_client.py)). `PUBLIC_API_URL` is the address the browser uses for audio links.
 
 ### Tests
@@ -111,6 +113,7 @@ Local development without Docker for the app processes: `make infra`, then `make
 | `tests/unit/test_engines.py` | Fake engine, segment mapping, factory, GPU fallback, error mapping |
 | `tests/unit/test_audio.py` | ffprobe/ffmpeg on real generated audio, corrupt and video-only files |
 | `tests/unit/test_transcriptions_api.py` | Upload → process → result/SRT/audio, ownership, 409/413/415/422/503 |
+| `tests/unit/test_admin_api.py` | Admin-only access, per-user usage, trend and uploader names |
 | `tests/unit/test_pipeline.py` | Stages, idempotent re-runs, task failure and retry policy, SRT format |
 | `tests/integration/test_whisper_real.py` | Real `tiny.en` model on `samples/jfk.flac` (`make test-slow`) |
 
