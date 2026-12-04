@@ -11,8 +11,8 @@ x-backend: &backend
     FASTEMBED_CACHE_PATH: /models/fastembed
     STT_DEVICE: cpu                  # images have no CUDA libs; GPU is a local-dev option
   volumes:
-    - ./data:/data                   # shared audio + artifacts (S3 in production)
-    - ./models:/models               # model cache, shared with local dev
+    - ${DATA_DIR:-./data}:/data       # shared audio + artifacts (S3 in production)
+    - ${HF_HOME:-./models}:/models    # model cache, shared with local dev
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }

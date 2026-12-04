@@ -1,8 +1,9 @@
-.PHONY: infra api worker worker-gpu gpu-check stt stt-gpu frontend up down test test-slow lint fmt
+.PHONY: dev infra api worker worker-gpu gpu-check stt stt-gpu frontend up down test test-slow lint fmt
 
 CELERY = celery -A backend.worker.celery_app:celery_app worker --loglevel=INFO --concurrency=1
 GPU_LIBS = $(shell uv run --group gpu python -c "import site,glob;print(':'.join(glob.glob(site.getsitepackages()[0]+'/nvidia/*/lib')))")
 
+dev:        ; docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 infra:      ; docker compose up -d postgres redis
 api:        ; uv run uvicorn backend.main:app --reload
 worker:     ; uv run $(CELERY)
