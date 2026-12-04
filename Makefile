@@ -1,4 +1,4 @@
-.PHONY: dev infra api worker worker-gpu gpu-check stt stt-gpu frontend up down test test-slow lint fmt
+.PHONY: dev infra api worker worker-gpu gpu-check stt stt-gpu frontend up down test test-slow lint fmt openapi
 
 CELERY = celery -A backend.worker.celery_app:celery_app worker --loglevel=INFO --concurrency=1
 GPU_LIBS = $(shell uv run --group gpu python -c "import site,glob;print(':'.join(glob.glob(site.getsitepackages()[0]+'/nvidia/*/lib')))")
@@ -18,3 +18,4 @@ test:       ; uv run pytest -q
 test-slow:  ; uv run pytest -q -m slow
 lint:       ; uv run ruff check . && uv run ruff format --check .
 fmt:        ; uv run ruff check --fix . && uv run ruff format .
+openapi:    ; uv run python -c "import json; from backend.main import app; print(json.dumps(app.openapi(), indent=2))" > docs/openapi.json

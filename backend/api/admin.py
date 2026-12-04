@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 
+from backend.api.openapi import errors
 from backend.db.models import Job, LogEvent, User
 from backend.db.session import DbSession
 from backend.logsink import LEVELS
@@ -53,9 +54,15 @@ def _speed(done_jobs: list[Job]) -> tuple[float | None, str | None]:
     return (round(audio / processing, 1) if processing else None), device
 
 
-@router.get("/overview")
+@router.get("/overview", summary="Usage and performance overview", responses=errors(401, 403))
 def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
-    """Usage, performance and quality metrics. Admins and service clients only."""
+    """Usage, performance and quality metrics across all users.
+
+    Includes totals, a 14-day trend, per-user usage, quality flag counts, processing speed
+    and the number of error log lines in the last 24 hours.
+
+    Roles: `admin`, `service`.
+    """
     _require_admin(principal)
 
     users = list(session.scalars(select(User).order_by(User.username)))
@@ -126,18 +133,33 @@ def overview(principal: CurrentPrincipal, session: DbSession) -> AdminOverview:
     )
 
 
-@router.get("/logs")
+@router.get("/logs", summary="Search application logs", responses=errors(401, 403, 422))
 def logs(
     principal: CurrentPrincipal,
     session: DbSession,
-    level: Annotated[str, Query(description="Minimum level")] = "info",
-    service: Annotated[str | None, Query(pattern="^(api|worker)$")] = None,
-    job_id: Annotated[str | None, Query(max_length=36)] = None,
-    q: Annotated[str | None, Query(max_length=100, description="Text in the event name")] = None,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    level: Annotated[
+        str, Query(description="Minimum level: debug, info, warning, error or critical")
+    ] = "info",
+    service: Annotated[
+        str | None, Query(pattern="^(api|worker)$", description="Only lines from this service")
+    ] = None,
+    job_id: Annotated[
+        str | None, Query(max_length=36, description="Only lines about this job")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=100, description="Text in the event name, or an exact request id"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500, description="Lines per page")] = 100,
     before_id: Annotated[int | None, Query(description="Only entries older than this id")] = None,
 ) -> LogList:
-    """Recent application log lines, newest first. Admins and service clients only."""
+    """Recent application log lines from the API and the worker, newest first.
+
+    Page through older lines by passing `next_before_id` from the response as `before_id`.
+    Only available when the database log sink is on (`LOG_TO_DB=true`).
+
+    Roles: `admin`, `service`.
+    """
     _require_admin(principal)
     level = level.lower()
     if level not in LEVELS:

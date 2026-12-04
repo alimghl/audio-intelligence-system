@@ -39,11 +39,12 @@ make frontend   # Streamlit UI (:8501)
 | `make test` | Run the fast test suite (SQLite + `fake` engine) |
 | `make test-slow` | Run integration tests (`samples/jfk.flac` with `tiny.en`) |
 | `make lint`, `make fmt` | Ruff lint + format check / auto-fix |
+| `make openapi` | Regenerate `docs/openapi.json` |
 
 ## Testing
 
 - **Unit (`tests/unit/`):** config, schemas, engines, audio/chunking, post-processing, quality rules, pipeline, DB setup and the transcript player. Audio tests skip automatically if `ffmpeg` is missing.
-- **API (`tests/unit/`, `test_*_api.py`):** FastAPI `TestClient` against temporary SQLite + `fake` engine.
+- **API (`tests/unit/`, `test_*_api.py`):** FastAPI `TestClient` against temporary SQLite + `fake` engine (including `test_openapi.py`, which enforces summaries, error specs, and `Roles:` docstrings on routes).
 - **Integration (`tests/integration/`):** marked `slow`; requires `samples/jfk.flac` (git-ignored) and downloads `tiny.en` on first run.
 
 ## Using a local NVIDIA GPU
@@ -85,12 +86,13 @@ Application settings are defined in `backend/config.py`; Compose and web-app var
 
 ### Add an endpoint
 
-1. Add the route to a router in `backend/api/` (or a new router included in `backend/main.py`).
+1. Add the route to a router in `backend/api/` (or a new router included in `backend/main.py`). Give the decorator a `summary` and `responses=errors(...)` listing its error codes, and end the docstring with a `Roles:` line; `test_openapi.py` fails for a route without them.
 2. Depend on `CurrentPrincipal` to require authentication; check `principal.sees_all_jobs` or `principal.role` for role rules.
 3. Declare request and response models in `backend/schemas.py` and set the function's return type. Add `Field(description=...)` so they show up in Swagger UI.
 4. Raise `HTTPException` for errors; the shared handler converts it to the standard format.
 5. Add tests covering success, the `401` case, and the role or ownership rules.
-6. Update [api.md](api.md).
+6. Update [api.md](api.md) and run `make openapi` to refresh `docs/openapi.json`.
+7. A route that must work without credentials also has to be added to `PUBLIC_OPERATIONS` in `tests/unit/test_openapi.py`, which makes it a deliberate decision.
 
 ---
 

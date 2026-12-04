@@ -7,6 +7,9 @@ The REST API is served by FastAPI. This page is the human-readable guide; the ma
 | Swagger UI (try requests in the browser) | `http://localhost:8000/docs` |
 | ReDoc | `http://localhost:8000/redoc` |
 | OpenAPI 3.1 JSON | `http://localhost:8000/openapi.json` |
+| OpenAPI file in the repository | [openapi.json](openapi.json), refreshed with `make openapi` |
+
+Every operation in the contract has a summary, a description that ends with the roles allowed to call it, its documented error responses (all with the [error body](#errors)), and examples for the main request and response bodies. Operation IDs are the Python function names (for example `create_transcription`), so generated clients get readable method names. Import the file into Postman, or feed it to an SDK generator such as `openapi-generator`.
 
 ## Contents
 

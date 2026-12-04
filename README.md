@@ -43,7 +43,7 @@ Stop with `docker compose down` (add `-v` to wipe the PostgreSQL volume).
 
 ## API quick example
 
-Full interactive docs are at `/docs`.
+Full interactive docs are at `/docs` and exported in [docs/openapi.json](docs/openapi.json).
 
 ```bash
 # 1. Authenticate
@@ -99,7 +99,7 @@ backend/
   main.py         App factory, X-Request-ID middleware, unified error handler
 frontend/         Streamlit client (talks to REST API only)
 tests/            Unit and API tests (unit/), slow integration tests (integration/)
-docs/             Architecture, API, configuration, development, operations and security guides
+docs/             Architecture, API, configuration, development, operations and security guides; OpenAPI schema
 ```
 
 ## Documentation

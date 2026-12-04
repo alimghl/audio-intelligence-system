@@ -24,8 +24,19 @@ from backend.config import get_settings
 Role = Literal["service", "user", "admin"]
 
 # auto_error=False: we raise our own 401 so the error body matches the API contract.
-_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-_bearer = HTTPBearer(auto_error=False)
+# scheme_name and description are what Swagger UI and generated clients show.
+_api_key_header = APIKeyHeader(
+    name="X-API-Key",
+    scheme_name="ApiKey",
+    description="Service key (role `service`). Configured with the API_KEY setting.",
+    auto_error=False,
+)
+_bearer = HTTPBearer(
+    scheme_name="BearerToken",
+    bearerFormat="JWT",
+    description="Access token from POST /v1/auth/login (role `user` or `admin`).",
+    auto_error=False,
+)
 
 _JWT_ALGORITHM = "HS256"
 _JWT_ISSUER = "audio-intelligence-system"
