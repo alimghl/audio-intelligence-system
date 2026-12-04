@@ -33,6 +33,9 @@ select = ["E", "F", "I", "UP", "B", "SIM", "S", "ASYNC"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+# CSS and the player's HTML template read better unwrapped.
+"frontend/styles.py" = ["E501"]
+"frontend/transcript_player.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
