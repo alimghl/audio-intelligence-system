@@ -59,7 +59,14 @@ def test_full_flow_from_upload_to_subtitles(
     detail = api.get(f"/v1/transcriptions/{job_id}", headers=headers).json()
     assert detail["status"] == "DONE"
     assert detail["progress"] == 1.0
-    assert set(detail["stage_timings"]) == {"normalize", "load_model", "transcribe", "save"}
+    assert set(detail["stage_timings"]) == {
+        "normalize",
+        "split",
+        "load_model",
+        "transcribe",
+        "postprocess",
+        "save",
+    }
 
     result = api.get(f"/v1/transcriptions/{job_id}/result", headers=headers).json()
     assert [(s["start"], s["end"]) for s in result["segments"]] == [(0, 5), (5, 10), (10, 12)]

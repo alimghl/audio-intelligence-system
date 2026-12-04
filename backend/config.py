@@ -51,10 +51,14 @@ class Settings(BaseSettings):
     stt_api_key: SecretStr | None = None
     hf_home: Path | None = None  # model cache shared by Docker and local runs
 
+    # Audio pre-processing
+    audio_preprocess: bool = True  # high-pass + loudness normalization before speech-to-text
+
     # Limits and chunking
     max_upload_mb: int = 500
     max_duration_s: int = 3 * 60 * 60
-    job_chunk_s: int = 600
+    job_chunk_s: int = Field(default=600, ge=60)  # target length of one piece of long audio
+    job_chunk_search_s: int = Field(default=60, ge=0)  # how far a cut may move to find silence
     job_max_retries: int = 3
 
     # RAG

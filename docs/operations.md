@@ -78,6 +78,9 @@ Events worth knowing:
 | `db_ready` | info | The API started; includes how many users were seeded |
 | `job_created` | info | An upload was accepted; has size, duration and codec |
 | `stage_done` | info | A pipeline stage finished; has its duration |
+| `audio_split` | info | How many pieces a recording was split into, and their lengths |
+| `transcription_resumed` | info | A retry reused checkpoints; has how many pieces were reused |
+| `transcript_cleaned` | info | Post-processing removed or fixed lines; has the counts per rule |
 | `stt_model_ready` | info | The model loaded; shows device, precision and load time |
 | `stt_transcribed` | info | Transcription finished; has audio length, language and time taken |
 | `job_done` | info | A job completed |
@@ -103,7 +106,7 @@ Lines are stored while `LOG_TO_DB=true` (the default); lines older than `LOG_RET
 
 | Location | Contents | Grows with |
 |---|---|---|
-| `./data/jobs/<job_id>/` | The upload (`original.<ext>`) and the 16 kHz mono WAV (`audio.wav`) | Every upload; the WAV is about 115 MB per hour of audio |
+| `./data/jobs/<job_id>/` | The upload (`original.<ext>`), the 16 kHz mono WAV (`audio.wav`) and, while a long recording is transcribed, its pieces and checkpoints (`chunks/`, removed when the job is saved) | Every upload; the WAV is about 115 MB per hour of audio |
 | `pgdata` volume | Users, jobs, transcripts, stored log lines | Slowly; transcripts are small and old log lines are pruned when the API or a worker starts |
 | `./models/` | Downloaded speech models | Per model: about 480 MB for `small` |
 
@@ -153,6 +156,7 @@ The models folder needs no backup; models are downloaded again when needed.
 | Cannot sign in | Wrong user or password, or the user was never seeded | Check `SEED_USERS` is valid JSON and look for `db_ready` in the API logs with `seeded_users`. Changing a password in `.env` does not change an existing account; see [Changing a password](security.md#changing-a-password). |
 | A job stays `QUEUED` | The worker is not running or cannot reach Redis | `docker compose ps`, then `docker compose logs worker`. Restart it with `docker compose restart worker`. |
 | A job stays `QUEUED` with stage `waiting to retry` | A temporary error occurred and a retry is scheduled | Read the job's `error` field. The next attempt starts after the backoff delay (up to 5 minutes). |
+| A long recording sits at "Transcribing" for a while | It is processed piece by piece | The recording page shows "Piece 3 of 12"; the job's `stage` reads `transcribe:3/12`. On the CPU, an hour of audio takes roughly 10 minutes with `small`. |
 | The first job takes minutes at "Loading speech model" | The model is being downloaded | Wait; it is cached in `./models` afterwards. Check the connection if it never finishes. |
 | Upload returns `503` "The job queue is unavailable" | Redis is down or unreachable | `docker compose ps`; restart Redis. Upload again, the failed job cannot be resumed. |
 | Upload returns `415` | The file extension is not supported, or it is a video | Convert to one of the accepted formats, or extract the audio from a video with `ffmpeg -i talk.mp4 -vn talk.m4a` (see [API reference](api.md#post-v1transcriptions)). |

@@ -10,6 +10,7 @@ Settings are validated when the application starts. An invalid value (for exampl
 - [Authentication and users](#authentication-and-users)
 - [Infrastructure](#infrastructure)
 - [Speech-to-text](#speech-to-text)
+- [Audio processing](#audio-processing)
 - [Limits and job handling](#limits-and-job-handling)
 - [Docker Compose host ports](#docker-compose-host-ports)
 - [Web app](#web-app)
@@ -74,6 +75,14 @@ Compose replaces `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME` and `STT_DEV
 | `STT_COMPUTE_TYPE` | `auto` | Numeric precision. `auto` selects `int8` on CPU and `int8_float16` on GPU. An unsupported choice falls back to that default with a warning. |
 | `STT_BATCH_SIZE` | `4` | Audio segments processed together. Higher values use more memory and can be faster. If a GPU runs out of memory, the job is retried; lower this value to avoid it. |
 | `HF_HOME` | unset | Model cache. Models are stored under `<HF_HOME>/hub`. Compose and `.env.example` use `./models` so containers and local runs share downloads. |
+
+## Audio processing
+
+| Variable | Default | Description |
+|---|---|---|
+| `AUDIO_PREPROCESS` | `true` | Remove rumble below 80 Hz and even out loudness (EBU R128) while converting the audio. Nothing is trimmed, so timestamps match the original. Set to `false` to only convert. |
+| `JOB_CHUNK_S` | `600` | Target length of one piece of long audio, in seconds. Minimum 60. Each piece is transcribed and checkpointed on its own. |
+| `JOB_CHUNK_SEARCH_S` | `60` | How far, in seconds, a cut may move from its ideal position to land in a pause. Recordings up to `JOB_CHUNK_S + JOB_CHUNK_SEARCH_S` stay in one piece. |
 
 ## Limits and job handling
 

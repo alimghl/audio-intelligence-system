@@ -1,4 +1,4 @@
-"""Audio pre-processing with ffprobe / ffmpeg: inspect an upload and normalize it for STT."""
+"""Audio pre-processing with ffprobe / ffmpeg: inspect an upload, clean it up and normalize it."""
 
 import json
 import subprocess  # noqa: S404 - fixed argument lists, never a shell
@@ -17,6 +17,12 @@ SUPPORTED_EXTENSIONS = frozenset(
 )
 
 _PROBE_TIMEOUT_S = 30
+
+# Light clean-up that helps speech recognition without changing timing:
+# - highpass removes rumble below the voice range (AC hum, handling noise, traffic);
+# - loudnorm brings quiet and loud recordings to the same speech level (EBU R128).
+# Nothing here trims or stretches audio, so timestamps still match the original file.
+PREPROCESS_FILTERS = "highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,15 +67,21 @@ def probe(path: Path) -> AudioInfo:
     )
 
 
-def normalize(source: Path, destination: Path, *, timeout_s: float) -> Path:
-    """Convert any input to 16 kHz mono 16-bit WAV, the format the STT engines expect."""
+def normalize(
+    source: Path, destination: Path, *, timeout_s: float, preprocess: bool = False
+) -> Path:
+    """Convert any input to 16 kHz mono 16-bit WAV, the format the STT engines expect.
+
+    With preprocess=True the audio is also cleaned up (see PREPROCESS_FILTERS).
+    """
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(f".{destination.name}.partial")
+    filters = ["-af", PREPROCESS_FILTERS] if preprocess else []
     command = [
         "ffmpeg",
         "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source),
-        "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
+        "-vn", *filters, "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
         "-f", "wav", str(partial),
     ]  # fmt: skip
     completed = _run(command, timeout=timeout_s)

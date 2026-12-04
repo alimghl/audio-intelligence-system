@@ -121,10 +121,14 @@ While a job is processing, `stage` moves through these values and `progress` (0 
 
 | `stage` | Work | `progress` after it completes |
 |---|---|---|
-| `normalize` | Convert the audio to 16 kHz mono WAV | 0.10 |
+| `normalize` | Clean up the audio and convert it to 16 kHz mono WAV | 0.08 |
+| `split` | Divide long audio into pieces of about `JOB_CHUNK_S` seconds, cut in pauses | 0.10 |
 | `load_model` | Load the speech model (the first run on a machine downloads it) | 0.15 |
-| `transcribe` | Run speech-to-text | 0.95 |
+| `transcribe` | Run speech-to-text, piece by piece | 0.92 |
+| `postprocess` | Join the pieces and tidy the transcript | 0.95 |
 | `save` | Store the segments | 1.00 |
+
+For a recording split into several pieces, `stage` names the piece being transcribed, for example `transcribe:3/12`, and `progress` advances as each piece finishes. Short recordings stay in one piece and report plain `transcribe`.
 
 `stage_timings` holds the seconds each finished stage took.
 
@@ -294,7 +298,7 @@ Everything known about one job.
   "owner_name": "Demo User",
   "created_at": "2026-12-03T09:41:07.512Z",
   "stage": null,
-  "stage_timings": { "normalize": 1.41, "load_model": 0.0, "transcribe": 16.9, "save": 0.05 },
+  "stage_timings": { "normalize": 1.41, "split": 0.01, "load_model": 0.0, "transcribe": 16.9, "postprocess": 0.01, "save": 0.05 },
   "size_bytes": 1412099,
   "language": "en",
   "attempts": 1,

@@ -60,3 +60,16 @@ def test_video_without_audio_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(PermanentError, match="no audio stream"):
         audio.probe(silent_video)
+
+
+@requires_ffmpeg
+def test_preprocessing_cleans_up_without_changing_the_length(tmp_path: Path) -> None:
+    source = write_wav(tmp_path / "in.wav", 5, rate=44_100)
+
+    plain = audio.normalize(source, tmp_path / "plain.wav", timeout_s=60)
+    cleaned = audio.normalize(source, tmp_path / "clean.wav", timeout_s=60, preprocess=True)
+
+    plain_info, cleaned_info = audio.probe(plain), audio.probe(cleaned)
+    assert cleaned_info.duration_s == pytest.approx(plain_info.duration_s, abs=0.01)
+    assert (cleaned_info.sample_rate, cleaned_info.channels) == (16_000, 1)
+    assert cleaned.read_bytes() != plain.read_bytes()  # the filters did run

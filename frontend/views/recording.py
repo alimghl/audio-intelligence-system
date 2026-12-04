@@ -32,9 +32,11 @@ _CHIP = "#6B7185"
 # key, title, what happens
 _STAGES = [
     ("upload", "Uploaded", "File received and checked with ffprobe"),
-    ("normalize", "Preparing audio", "Converting to 16 kHz mono for speech recognition"),
+    ("normalize", "Preparing audio", "Cleaning up and converting to 16 kHz mono"),
+    ("split", "Splitting long audio", "Cutting long recordings into pieces at pauses"),
     ("load_model", "Loading speech model", "Instant once loaded; the very first run downloads it"),
     ("transcribe", "Transcribing", "Whisper is turning speech into timestamped lines"),
+    ("postprocess", "Cleaning transcript", "Removing filler the model invents and fixing overlaps"),
     ("save", "Saving transcript", "Storing every line with its start and end time"),
 ]
 STAGE_LABELS = {key: title for key, title, _ in _STAGES}
@@ -110,11 +112,16 @@ def _processing(job_id: str) -> None:
 
 def _stepper(job: dict) -> str:
     timings = job["stage_timings"] or {}
+    # Long audio reports its piece as "transcribe:3/12".
+    current, _, part = (job["stage"] or "").partition(":")
     items = []
     for key, title, description in _STAGES:
         if key == "upload" or key in timings:
             state, mark = "done", icon("check", 15, 3, color="#FFFFFF")
-        elif key == job["stage"]:
+        elif key == current:
+            if part:
+                done, _, total = part.partition("/")
+                description = f"Piece {done} of {total}. {description}"
             failed = job["status"] == "FAILED"
             state, mark = (
                 ("failed", icon("alert", 15, color="#F04438"))

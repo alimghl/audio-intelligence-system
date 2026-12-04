@@ -1,13 +1,18 @@
+import wave
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
 
 from backend import storage
+from backend.config import get_settings
 from backend.db.models import Job
 from backend.db.session import session_scope
 from backend.db.setup import init_db
+from backend.engines.base import Transcription
 from backend.engines.fake import FakeTranscriber
 from backend.errors import PermanentError, TransientError
 from backend.pipeline import runner
@@ -50,7 +55,14 @@ def test_process_job_runs_every_stage(tmp_path: Path) -> None:
     assert job.status == JobStatus.DONE
     assert job.attempts == 1
     assert job.duration_s == pytest.approx(7, abs=0.05)
-    assert list(job.stage_timings) == ["normalize", "load_model", "transcribe", "save"]
+    assert list(job.stage_timings) == [
+        "normalize",
+        "split",
+        "load_model",
+        "transcribe",
+        "postprocess",
+        "save",
+    ]
     assert storage.normalized_path(job_id).is_file()
 
 
@@ -130,3 +142,119 @@ def test_to_srt_numbers_cues_from_one() -> None:
     assert to_srt(segments) == (
         "1\n00:00:00,000 --> 00:00:01,200\nHello.\n\n2\n00:00:01,200 --> 00:00:03,000\nWorld.\n"
     )
+
+
+# ---------- long audio: pieces, checkpoints, resume ----------
+
+
+def _long_wav(path: Path, seconds: float, pause_at: tuple[float, ...] = ()) -> Path:
+    """Speech-like tone with 1 s pauses at the given seconds (numpy: fast for long files)."""
+    rate = 16_000
+    samples = 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(seconds * rate)) / rate)
+    for at in pause_at:
+        samples[int(at * rate) : int((at + 1) * rate)] = 0
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes((samples * 32767).astype("<i2").tobytes())
+    return path
+
+
+class RecordingTranscriber(FakeTranscriber):
+    """Fake engine that remembers each call and can fail on a chosen call."""
+
+    def __init__(self, fail_on_call: int | None = None) -> None:
+        super().__init__(segment_s=5)
+        self.calls: list[tuple[float, str | None]] = []
+        self.fail_on_call = fail_on_call
+
+    def transcribe(self, audio_path: Path, *, language: str | None = None) -> Transcription:
+        if self.fail_on_call == len(self.calls) + 1:
+            self.calls.append((-1, language))
+            raise TransientError("GPU out of memory")
+        result = super().transcribe(audio_path, language=language)
+        self.calls.append((result.duration, language))
+        return result
+
+
+@pytest.fixture
+def short_chunks(monkeypatch: pytest.MonkeyPatch, db: None) -> None:
+    monkeypatch.setenv("JOB_CHUNK_S", "60")
+    monkeypatch.setenv("JOB_CHUNK_SEARCH_S", "10")
+    get_settings.cache_clear()
+
+
+@requires_ffmpeg
+@pytest.mark.usefixtures("short_chunks")
+def test_long_audio_is_transcribed_in_pieces_cut_at_pauses(tmp_path: Path) -> None:
+    job_id = _job(_long_wav(tmp_path / "long.wav", 150, pause_at=(47, 104)))
+    engine = RecordingTranscriber()
+
+    runner.process_job(job_id, transcriber=engine)
+
+    job = _load(job_id)
+    assert job.status == JobStatus.DONE
+    assert len(engine.calls) == 3  # ceil(150 / 60)
+    lengths = [duration for duration, _ in engine.calls]
+    assert 47 <= lengths[0] <= 48  # cut inside the pause at 47-48 s, not at the even 50 s
+    assert sum(lengths) == pytest.approx(150, abs=0.1)
+    with session_scope() as session:
+        segments = session.get_one(Job, job_id).segments
+        starts = [s.start_s for s in segments]
+        assert starts == sorted(starts)
+        assert segments[-1].end_s == pytest.approx(150, abs=0.1)
+        assert [s.idx for s in segments] == list(range(len(segments)))
+    assert not storage.chunks_dir(job_id).exists()  # checkpoints are removed once saved
+
+
+@requires_ffmpeg
+@pytest.mark.usefixtures("short_chunks")
+def test_a_retry_resumes_from_the_last_finished_piece(tmp_path: Path) -> None:
+    job_id = _job(_long_wav(tmp_path / "long.wav", 150))
+
+    with pytest.raises(TransientError):
+        runner.process_job(job_id, transcriber=RecordingTranscriber(fail_on_call=3))
+    assert _load(job_id).progress > 0.5  # two of three pieces were done
+
+    runner.mark_retrying(job_id, "GPU out of memory")
+    second = RecordingTranscriber()
+    runner.process_job(job_id, transcriber=second)
+
+    assert len(second.calls) == 1  # only the piece that failed
+    job = _load(job_id)
+    assert job.status == JobStatus.DONE
+    assert job.duration_s == pytest.approx(150, abs=0.1)
+
+
+@requires_ffmpeg
+@pytest.mark.usefixtures("short_chunks")
+def test_later_pieces_keep_the_language_of_the_first_confident_piece(tmp_path: Path) -> None:
+    job_id = _job(_long_wav(tmp_path / "long.wav", 150))
+    engine = RecordingTranscriber()
+
+    runner.process_job(job_id, transcriber=engine)
+
+    assert [language for _, language in engine.calls] == [None, "en", "en"]
+
+
+@requires_ffmpeg
+@pytest.mark.usefixtures("db")
+def test_the_transcript_is_cleaned_before_it_is_saved(tmp_path: Path) -> None:
+    class Noisy(FakeTranscriber):
+        def transcribe(self, audio_path: Path, *, language: str | None = None) -> Transcription:
+            result = super().transcribe(audio_path, language=language)
+            noisy = [
+                Segment(id=0, start=0, end=2, text="  Hello   there ."),
+                Segment(id=1, start=2, end=4, text="Hello there."),
+                Segment(id=2, start=4, end=6, text="Thanks for watching!"),
+            ]
+            return replace(result, segments=noisy)
+
+    job_id = _job(write_wav(tmp_path / "in.wav", 6))
+
+    runner.process_job(job_id, transcriber=Noisy())
+
+    with session_scope() as session:
+        segments = session.get_one(Job, job_id).segments
+        assert [(s.start_s, s.end_s, s.text) for s in segments] == [(0, 4, "Hello there.")]

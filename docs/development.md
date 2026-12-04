@@ -42,7 +42,7 @@ make frontend   # Streamlit UI (:8501)
 
 ## Testing
 
-- **Unit (`tests/unit/`):** config, schemas, engines, audio, quality rules, pipeline, DB setup and the transcript player. Audio tests skip automatically if `ffmpeg` is missing.
+- **Unit (`tests/unit/`):** config, schemas, engines, audio/chunking, post-processing, quality rules, pipeline, DB setup and the transcript player. Audio tests skip automatically if `ffmpeg` is missing.
 - **API (`tests/unit/`, `test_*_api.py`):** FastAPI `TestClient` against temporary SQLite + `fake` engine.
 - **Integration (`tests/integration/`):** marked `slow`; requires `samples/jfk.flac` (git-ignored) and downloads `tiny.en` on first run.
 
@@ -73,7 +73,7 @@ Application settings are defined in `backend/config.py`; Compose and web-app var
 1. Write the work as a function in `backend/pipeline/` that raises `TransientError` or `PermanentError` for failures.
 2. In `process_job` (`backend/pipeline/runner.py`), wrap the call in `with _stage(job_id, "<name>", timings):`.
 3. Add the stage to `_PROGRESS_AFTER` with the progress value it reaches when it completes. Values must increase in stage order and the last is `1.0`.
-4. Add the stage name to the table in [api.md](api.md#job-lifecycle) and [architecture.md](architecture.md#pipeline).
+4. Add the stage name to the table in [api.md](api.md#job-lifecycle) and [architecture.md](architecture.md#pipeline--long-audio-handling).
 5. Make the stage safe to run twice; retries and worker restarts re-run the job.
 
 ### Add a speech engine

@@ -35,6 +35,7 @@ Stop with `docker compose down` (add `-v` to wipe the PostgreSQL volume).
 ## Key capabilities
 
 - **Async transcription pipeline:** uploads are validated synchronously (extension allow-list, streaming byte cap, `ffprobe` audio/duration check), saved to disk, and queued by job ID (`202 Accepted`).
+- **Long-audio support:** `ffmpeg` normalizes audio to 16 kHz mono WAV (with optional 80 Hz high-pass and EBU R128 loudness normalization, without trimming so timestamps stay exact). Recordings longer than `JOB_CHUNK_S + JOB_CHUNK_SEARCH_S` (~11 min) are split at quiet pauses into ~10-minute pieces, checkpointed per piece for crash/retry resume, and cleaned up post-transcription.
 - **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU) and `fake` (deterministic test double). Capabilities are published at `GET /v1/capabilities` so the UI and upload validator share one source of truth.
 - **Quality checks:** completed transcripts are flagged (without failing the job) for empty output, excessive silence, low word count, low segment confidence, repetition loops, or language mismatch.
 - **Interactive web app:** upload recordings, track per-stage progress, click any segment to seek audio via signed Range-capable URLs, search transcripts, export SRT/TXT/JSON, and view admin metrics and structured DB logs.
@@ -89,7 +90,7 @@ backend/
   api/            FastAPI routes (auth, transcriptions, capabilities, admin)
   db/             SQLAlchemy 2 models, sessions, startup seeding
   engines/        Transcriber protocol, faster-whisper, fake
-  pipeline/       ffprobe/ffmpeg audio prep, runner, quality, SRT
+  pipeline/       ffprobe/ffmpeg audio prep, pause-aligned chunking, runner, quality, SRT
   worker/         Celery app and retry-aware task wrapper
   config.py       pydantic-settings configuration
   logsink.py      Database log sink for admin log viewer
@@ -117,4 +118,4 @@ docs/             Architecture, API, configuration, development, operations and 
 - **Local file storage:** `./data` is mounted as a shared volume between API and worker; multi-host deployments require shared/object storage.
 - **Browser session state:** Streamlit stores the auth token in session state, so a page refresh signs out.
 - **Containers run on CPU:** Docker images omit CUDA libraries; run `make worker-gpu` on the host for GPU transcription.
-- **Planned:** CI workflow and transcript Q&A with `[mm:ss]` citations.
+- **Planned:** parallel chunk transcription across workers, CI workflow, and transcript Q&A with `[mm:ss]` citations.
