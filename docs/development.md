@@ -15,7 +15,7 @@ cp .env.example .env
 make dev
 ```
 
-`make dev` uses `docker-compose.dev.yml` to mount `backend/`, `frontend/`, and `.streamlit/` for live reload.
+`make dev` uses `docker-compose.dev.yml` to mount `backend/`, `frontend/`, and `.streamlit/` for live reload. After `git checkout`, `rebase`, or `stash`, re-run `make dev` so containers re-bind recreated directories.
 
 ### Native processes + Docker infra
 
