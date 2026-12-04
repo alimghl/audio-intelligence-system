@@ -31,6 +31,7 @@ FROM base AS frontend
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --only-group ui --no-install-project
+COPY .streamlit ./.streamlit
 COPY frontend ./frontend
 USER appuser
 EXPOSE 8501

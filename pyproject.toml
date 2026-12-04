@@ -14,6 +14,7 @@ dependencies = [
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
+    "pyjwt>=2.10",
     "python-multipart>=0.0.34",
     "sqlalchemy>=2",
     "structlog>=26.1.0",
@@ -31,10 +32,15 @@ target-version = "py314"
 select = ["E", "F", "I", "UP", "B", "SIM", "S", "ASYNC"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]
+# CSS and the player's HTML template read better unwrapped.
+"frontend/styles.py" = ["E501"]
+"frontend/transcript_player.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: needs a real model download; run with `make test-slow`"]
 
 [dependency-groups]
 dev = [
@@ -46,6 +52,5 @@ ui = [
     "streamlit>=1.68.0",
 ]
 gpu = [
-    "nvidia-cublas-cu12",
-    "nvidia-cudnn-cu12==9.*",
+    "nvidia-cublas-cu12",  # CTranslate2 loads only libcublas.so.12 at runtime; no cuDNN needed
 ]

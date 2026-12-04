@@ -1,0 +1,31 @@
+# Deliberately quiet UI: neutral surfaces and one functional accent colour.
+# Streamlit also lets each viewer choose light, dark, or system mode from its menu.
+
+[server]
+maxUploadSize = 500
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#0F766E"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F6"
+textColor = "#172033"
+linkColor = "#0F766E"
+borderColor = "#D8E0E8"
+showWidgetBorder = true
+baseRadius = "0.5rem"
+buttonRadius = "0.375rem"
+font = "sans serif"
+showSidebarBorder = true
+
+[theme.sidebar]
+primaryColor = "#0F766E"
+backgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#E2E8F0"
+textColor = "#172033"
