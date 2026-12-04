@@ -61,8 +61,10 @@ class EngineInfo(BaseModel):
 
     name: str = Field(description="Engine, e.g. faster_whisper")
     model: str = Field(description="Model name, e.g. small")
-    device: str = Field(description="cpu or cuda")
-    compute_type: str = Field(description="Numeric precision, e.g. int8 or float16")
+    device: str = Field(description="cpu or cuda, or api for an OpenAI-compatible API")
+    compute_type: str = Field(
+        description="Numeric precision, e.g. int8 or float16; for an API, its host name"
+    )
 
 
 class QualityFlag(BaseModel):
@@ -231,7 +233,7 @@ class AdminOverview(BaseModel):
         "for the device named in `speed_device`"
     )
     speed_device: str | None = Field(
-        description="Device (`cpu` or `cuda`) the latest finished job ran on; "
+        description="Device (`cpu`, `cuda` or `api`) the latest finished job ran on; "
         "`realtime_factor` only counts jobs on this device"
     )
     p95_processing_s: float | None = Field(description="95th percentile processing time")

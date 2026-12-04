@@ -1,6 +1,6 @@
 # Audio Intelligence System
 
-Asynchronous audio transcription service with a FastAPI backend, Celery/Redis workers, PostgreSQL persistence, and a Streamlit UI. Upload recordings via the web app or REST API, transcribe them with local `faster-whisper`, inspect timestamped transcripts with synced audio playback, and export JSON or SRT.
+Asynchronous audio transcription service with a FastAPI backend, Celery/Redis workers, PostgreSQL persistence, and a Streamlit UI. Upload recordings via the web app or REST API, transcribe them with local `faster-whisper` or an OpenAI-compatible STT API, inspect timestamped transcripts with synced audio playback, and export JSON or SRT.
 
 **Stack:** Python 3.14 · FastAPI · Celery + Redis · PostgreSQL 17 · faster-whisper · ffmpeg · Streamlit
 
@@ -36,7 +36,7 @@ Stop with `docker compose down` (add `-v` to wipe the PostgreSQL volume).
 
 - **Async transcription pipeline:** uploads are validated synchronously (extension allow-list, streaming byte cap, `ffprobe` audio/duration check), saved to disk, and queued by job ID (`202 Accepted`).
 - **Long-audio support:** `ffmpeg` normalizes audio to 16 kHz mono WAV (with optional 80 Hz high-pass and EBU R128 loudness normalization, without trimming so timestamps stay exact). Recordings longer than `JOB_CHUNK_S + JOB_CHUNK_SEARCH_S` (~11 min) are split at quiet pauses into ~10-minute pieces, checkpointed per piece for crash/retry resume, and cleaned up post-transcription.
-- **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU) and `fake` (deterministic test double). Capabilities are published at `GET /v1/capabilities` so the UI and upload validator share one source of truth.
+- **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU), `openai_compatible` (Groq, OpenAI, or self-hosted Whisper APIs—no local GPU/model needed), and `fake` (deterministic test double). Capabilities are published at `GET /v1/capabilities` so the UI and upload validator share one source of truth.
 - **Quality checks:** completed transcripts are flagged (without failing the job) for empty output, excessive silence, low word count, low segment confidence, repetition loops, or language mismatch.
 - **Interactive web app:** upload recordings, track per-stage progress, click any segment to seek audio via signed Range-capable URLs, search transcripts, export SRT/TXT/JSON, and view admin metrics and structured DB logs.
 - **Auth & roles:** salted `scrypt` passwords, HS256 Bearer tokens for users (`user` / `admin`), and `X-API-Key` for service clients. Regular users see only their own jobs; other users' job IDs return `404`.
@@ -89,7 +89,7 @@ make lint       # ruff check + format check
 backend/
   api/            FastAPI routes (auth, transcriptions, capabilities, admin)
   db/             SQLAlchemy 2 models, sessions, startup seeding
-  engines/        Transcriber protocol, faster-whisper, fake
+  engines/        Transcriber protocol, faster-whisper, OpenAI-compatible, fake
   pipeline/       ffprobe/ffmpeg audio prep, pause-aligned chunking, runner, quality, SRT
   worker/         Celery app and retry-aware task wrapper
   config.py       pydantic-settings configuration

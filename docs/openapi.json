@@ -1098,7 +1098,7 @@
               }
             ],
             "title": "Speed Device",
-            "description": "Device (`cpu` or `cuda`) the latest finished job ran on; `realtime_factor` only counts jobs on this device"
+            "description": "Device (`cpu`, `cuda` or `api`) the latest finished job ran on; `realtime_factor` only counts jobs on this device"
           },
           "p95_processing_s": {
             "anyOf": [
@@ -1305,12 +1305,12 @@
           "device": {
             "type": "string",
             "title": "Device",
-            "description": "cpu or cuda"
+            "description": "cpu or cuda, or api for an OpenAI-compatible API"
           },
           "compute_type": {
             "type": "string",
             "title": "Compute Type",
-            "description": "Numeric precision, e.g. int8 or float16"
+            "description": "Numeric precision, e.g. int8 or float16; for an API, its host name"
           }
         },
         "type": "object",

@@ -258,3 +258,20 @@ def test_the_transcript_is_cleaned_before_it_is_saved(tmp_path: Path) -> None:
     with session_scope() as session:
         segments = session.get_one(Job, job_id).segments
         assert [(s.start_s, s.end_s, s.text) for s in segments] == [(0, 4, "Hello there.")]
+
+
+@requires_ffmpeg
+@pytest.mark.usefixtures("short_chunks")
+def test_engines_without_a_language_confidence_still_keep_one_language(tmp_path: Path) -> None:
+    class NoConfidence(RecordingTranscriber):
+        def transcribe(self, audio_path: Path, *, language: str | None = None) -> Transcription:
+            return replace(
+                super().transcribe(audio_path, language=language), language_probability=None
+            )
+
+    job_id = _job(_long_wav(tmp_path / "long.wav", 150))
+    engine = NoConfidence()
+
+    runner.process_job(job_id, transcriber=engine)
+
+    assert [language for _, language in engine.calls] == [None, "en", "en"]

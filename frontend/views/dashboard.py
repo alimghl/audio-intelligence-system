@@ -20,7 +20,7 @@ from common import (
     stat,
 )
 
-_DEVICE_LABELS = {"cpu": "CPU", "cuda": "GPU"}
+_DEVICE_LABELS = {"cpu": "CPU", "cuda": "GPU", "api": "API"}
 FLAG_LABELS = {
     "empty_transcript": "No speech recognised",
     "too_few_words": "Too few words",

@@ -37,7 +37,7 @@ make frontend   # Streamlit UI (:8501)
 | `make worker-gpu`, `make gpu-check` | Run local worker with CUDA libraries (`gpu` group) / verify CTranslate2 GPU |
 | `make stt FILE=...`, `make stt-gpu FILE=...` | Run the STT engine CLI directly without API/DB |
 | `make test` | Run the fast test suite (SQLite + `fake` engine) |
-| `make test-slow` | Run integration tests (`samples/jfk.flac` with `tiny.en`) |
+| `make test-slow` | Run integration tests (`samples/jfk.flac` with `tiny.en`, and `openai_compatible` if configured) |
 | `make lint`, `make fmt` | Ruff lint + format check / auto-fix |
 | `make openapi` | Regenerate `docs/openapi.json` |
 
@@ -56,6 +56,19 @@ Docker images exclude CUDA libraries (`docker-compose.yml` pins `STT_DEVICE=cpu`
 3. Start the local GPU worker: `make worker-gpu`.
 
 With `STT_DEVICE=auto`, CTranslate2 selects `int8_float16` on CUDA and falls back to CPU (`int8`) with a warning if GPU libraries cannot load. Set `STT_DEVICE=cuda` to fail fast instead.
+
+## Using an OpenAI-compatible STT API
+
+To offload transcription (Groq, OpenAI, or a self-hosted Whisper server) without a local model or GPU:
+
+```env
+STT_ENGINE=openai_compatible
+STT_API_BASE_URL=https://api.groq.com/openai/v1
+STT_API_MODEL=whisper-large-v3-turbo
+STT_API_KEY=...
+```
+
+Both `STT_API_BASE_URL` and `STT_API_MODEL` are required at startup when `STT_ENGINE=openai_compatible`. Pieces are encoded (FLAC by default) and capped by `STT_API_MAX_UPLOAD_MB` (25 MB default).
 
 ## Key configuration & security notes
 

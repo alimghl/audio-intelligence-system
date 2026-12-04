@@ -171,10 +171,13 @@ def _transcribe_pieces(
 
 
 def _confident(result: Transcription) -> bool:
+    """Trust the language of a piece. Engines that report no confidence (APIs) are trusted."""
     return bool(
         result.language
-        and result.language_probability is not None
-        and result.language_probability >= quality.MIN_LANGUAGE_PROBABILITY
+        and (
+            result.language_probability is None
+            or result.language_probability >= quality.MIN_LANGUAGE_PROBABILITY
+        )
     )
 
 

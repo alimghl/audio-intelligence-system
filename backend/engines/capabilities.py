@@ -54,13 +54,23 @@ def engine_capabilities(settings: Settings) -> EngineCapabilities:
         case "faster_whisper":
             return whisper_capabilities(settings.stt_model)
         case "openai_compatible":
-            raise NotImplementedError("STT_ENGINE=openai_compatible is not implemented yet")
+            if settings.stt_api_languages:  # the operator knows what the model supports
+                return EngineCapabilities(
+                    languages={
+                        code: WHISPER_LANGUAGES.get(code, code)
+                        for code in settings.stt_api_languages
+                    },
+                    auto_detect=len(settings.stt_api_languages) > 1,
+                )
+            return whisper_capabilities(settings.stt_api_model or "")
 
 
 def effective_capabilities(settings: Settings) -> EffectiveCapabilities:
     """The engine's limits tightened by the service's own (MAX_UPLOAD_MB, MAX_DURATION_S)."""
     engine = engine_capabilities(settings)
-    model = "fake" if settings.stt_engine == "fake" else settings.stt_model
+    model = {"fake": "fake", "openai_compatible": settings.stt_api_model or ""}.get(
+        settings.stt_engine, settings.stt_model
+    )
     return EffectiveCapabilities(
         engine=settings.stt_engine,
         model=model,

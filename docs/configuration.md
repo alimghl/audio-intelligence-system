@@ -69,12 +69,37 @@ Compose replaces `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME` and `STT_DEV
 
 | Variable | Default | Description |
 |---|---|---|
-| `STT_ENGINE` | `faster_whisper` | `faster_whisper` runs Whisper on this machine; `fake` returns a fixed transcript without a model and is intended for tests. |
+| `STT_ENGINE` | `faster_whisper` | `faster_whisper` runs Whisper on this machine; `openai_compatible` sends the audio to any OpenAI-compatible transcription API (see [below](#speech-to-text-over-an-openai-compatible-api)); `fake` returns a fixed transcript without a model and is intended for tests. |
 | `STT_MODEL` | `small` | Whisper model name, for example `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Larger models are more accurate and slower. `small` downloads about 480 MB on first use. English-only variants (`small.en` and so on) accept only English and cannot detect the language; the web app and the upload endpoint follow automatically (see [`GET /v1/capabilities`](api.md#get-v1capabilities)). |
 | `STT_DEVICE` | `auto` | `auto` uses a GPU when available and falls back to the CPU, `cpu` forces the CPU, `cuda` requires a GPU and fails if it cannot be used. Containers always run on the CPU. |
 | `STT_COMPUTE_TYPE` | `auto` | Numeric precision. `auto` selects `int8` on CPU and `int8_float16` on GPU. An unsupported choice falls back to that default with a warning. |
 | `STT_BATCH_SIZE` | `4` | Audio segments processed together. Higher values use more memory and can be faster. If a GPU runs out of memory, the job is retried; lower this value to avoid it. |
 | `HF_HOME` | unset | Model cache. Models are stored under `<HF_HOME>/hub`. Compose and `.env.example` use `./models` so containers and local runs share downloads. |
+
+### Speech-to-text over an OpenAI-compatible API
+
+With `STT_ENGINE=openai_compatible` the worker sends each piece of audio to `POST {STT_API_BASE_URL}/audio/transcriptions`, the endpoint the OpenAI API defines and many services implement. The worker needs no GPU and no model download. `STT_MODEL`, `STT_DEVICE`, `STT_COMPUTE_TYPE` and `STT_BATCH_SIZE` are then ignored. Nothing about a particular provider is built in: the address and model are **required**, and the application refuses to start without them.
+
+| Variable | Default | Description |
+|---|---|---|
+| `STT_API_BASE_URL` | none, **required** | The API root, ending before `/audio/transcriptions`. |
+| `STT_API_MODEL` | none, **required** | A model ID the service offers. It must support `response_format=verbose_json` with segment timestamps, which every Whisper model does. |
+| `STT_API_KEY` | unset | Sent as `Authorization: Bearer <key>` when set. Hosted services need one; self-hosted servers often do not. Keep it in `.env`, never in version control. |
+| `STT_API_TIMEOUT_S` | `300` | Seconds to wait for one piece. A timeout is retried like any temporary failure. |
+| `STT_API_MAX_UPLOAD_MB` | `25` | The service's file size limit. A piece over it fails with advice instead of being sent. |
+| `STT_API_UPLOAD_FORMAT` | `flac` | `flac`, `wav` or `mp3`: how each piece is encoded for upload. FLAC is lossless and about half the size of WAV. |
+| `STT_API_LANGUAGES` | empty | Comma-separated ISO codes the model supports. Empty means every Whisper language. With a single code, automatic detection is turned off and that language is required, as for the `.en` models. |
+| `STT_API_NO_SPEECH_PROB` | `0.6` | Segments the model marks as probably silent (no-speech probability above this, and low confidence) are dropped, Whisper's own rule. `1` keeps every segment. |
+
+Examples:
+
+| Service | `STT_API_BASE_URL` | `STT_API_MODEL` (example) | `STT_API_KEY` |
+|---|---|---|---|
+| Groq | `https://api.groq.com/openai/v1` | `whisper-large-v3-turbo` | Required |
+| OpenAI | `https://api.openai.com/v1` | `whisper-1` | Required |
+| A self-hosted Whisper server that speaks the OpenAI API | for example `http://localhost:8000/v1` (from Docker: `http://host.docker.internal:8000/v1`) | whatever the server loads | Usually none |
+
+Model IDs change over time; list what your key can use with `GET {STT_API_BASE_URL}/models`. Pieces are at most about `JOB_CHUNK_S + 2 × JOB_CHUNK_SEARCH_S` seconds long, so with the defaults each FLAC upload is around 10 to 12 MB. Rate-limit answers (`429`) are retried with the usual backoff.
 
 ## Audio processing
 

@@ -163,6 +163,11 @@ The models folder needs no backup; models are downloaded again when needed.
 | Upload returns `422` "does not support language" or "cannot detect the language" | The configured model is English only (`*.en`), or the language is not one Whisper knows | Choose a language from `GET /v1/capabilities`, or switch to a multilingual `STT_MODEL`. |
 | Upload returns `422` "not a readable audio file" | The file is damaged, or is not audio | Open it in a media player; re-export it. |
 | Upload returns `413` | The file exceeds `MAX_UPLOAD_MB` | Raise `MAX_UPLOAD_MB` and the web app's `maxUploadSize` together, or compress the audio. |
+| Job `FAILED` with "... rejected the credentials" | `STT_API_KEY` is wrong, revoked or missing for a service that needs one | Set a valid key in `.env` and restart the worker. |
+| Jobs wait with "... rate limit reached" | The API service's per-minute or per-day limit was hit | Nothing to do: the job retries with backoff. For steady heavy use, raise the plan's limits or switch to `STT_ENGINE=faster_whisper`. |
+| Job `FAILED` with "over the ... MB upload limit" | A piece is larger than `STT_API_MAX_UPLOAD_MB` | Lower `JOB_CHUNK_S`, keep `STT_API_UPLOAD_FORMAT=flac`, or raise `STT_API_MAX_UPLOAD_MB` if the service allows larger files. |
+| Job `FAILED` with "returned no segment timestamps" | The model does not support `response_format=verbose_json` | Choose a Whisper model in `STT_API_MODEL`. |
+| API and worker refuse to start: "STT_API_BASE_URL ... must be set" | `STT_ENGINE=openai_compatible` without an address or model | Set `STT_API_BASE_URL` and `STT_API_MODEL` in `.env`. |
 | Job `FAILED` with "Gave up after repeated temporary errors" | GPU out of memory or repeated timeouts | Use a smaller `STT_MODEL`, lower `STT_BATCH_SIZE`, or run on the CPU with `STT_DEVICE=cpu`. |
 | Transcript text is poor, or marked "Needs review" | The model is too small, the audio is noisy, or the wrong language was chosen or detected | Read the explanation above the transcript. Try `STT_MODEL=medium` or larger, or pass the right `language` when uploading. Lines the model was unsure of are marked in the web app. |
 | Audio does not play in the web app | The browser cannot reach the API address in `PUBLIC_API_URL` | Set `PUBLIC_API_URL` to an address that works from the user's browser. |

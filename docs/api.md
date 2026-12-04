@@ -366,7 +366,7 @@ The finished transcript.
 |---|---|
 | `segments[].start`, `end` | Seconds from the beginning of the original audio |
 | `segments[].avg_logprob` | The model's confidence for the segment. Closer to 0 is more confident; strongly negative values deserve a second look. |
-| `engine` | The model and device that produced the transcript. `device` is `cpu` or `cuda`. |
+| `engine` | The model and device that produced the transcript. `device` is `cpu` or `cuda` for the local engine; for an OpenAI-compatible API it is `api` and `compute_type` is the API's host name. |
 | `chunks` | Reserved for the planned question-answering feature. Always empty today. |
 | `quality` | The same report as on the job (shortened above) |
 
@@ -504,7 +504,7 @@ Usage across all users. Administrators and service clients only; regular users r
 | `flagged`, `flag_counts` | Finished jobs with [quality flags](#quality-flags), and how often each flag was raised |
 | `retried` | Jobs that needed more than one attempt |
 | `realtime_factor` | Seconds of audio transcribed per second of processing, counting only jobs that ran on `speed_device`; `null` before any job has finished |
-| `speed_device` | The device (`cpu` or `cuda`) of the most recent finished job. CPU and GPU speeds differ by an order of magnitude, so they are never averaged together. |
+| `speed_device` | The device (`cpu`, `cuda` or `api`) of the most recent finished job. CPU and GPU speeds differ by an order of magnitude, so they are never averaged together. |
 | `p95_processing_s` | 95th-percentile processing time |
 | `log_errors_24h` | Error-level log lines in the last 24 hours |
 

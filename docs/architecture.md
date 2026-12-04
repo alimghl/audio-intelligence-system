@@ -7,7 +7,7 @@
 | **API** | `backend/main.py`, `backend/api/` | Auth, upload validation, job creation, status/transcript/audio endpoints. |
 | **Worker** | `backend/worker/` | Celery worker (`--concurrency=1`, late acks) consuming job IDs from Redis. |
 | **Pipeline** | `backend/pipeline/` | Audio normalization, pause-aligned chunking, runner, cleanup, quality checks, SRT export. |
-| **Engines** | `backend/engines/` | `Transcriber` protocol + implementations (`faster_whisper`, `fake`) and capabilities. |
+| **Engines** | `backend/engines/` | `Transcriber` protocol + implementations (`faster_whisper`, `openai_compatible`, `fake`) and capabilities. |
 | **Database** | `backend/db/` | SQLAlchemy 2 models (`users`, `jobs`, `segments`, `app_logs`) in PostgreSQL 17. |
 | **Frontend** | `frontend/` | Thin Streamlit client; talks exclusively to the REST API. |
 
@@ -63,8 +63,8 @@ sequenceDiagram
 
 ## Retries & error handling
 
-- `TransientError` (`ffmpeg` timeout, CUDA/OOM) -> job returns to `QUEUED` (`stage = "waiting to retry"`) with exponential backoff (10 s up to 300 s, max `JOB_MAX_RETRIES=3`).
-- `PermanentError` (corrupt media, no audio stream) -> job fails immediately (`FAILED`) without retrying.
+- `TransientError` (`ffmpeg` timeout, CUDA/OOM, OpenAI-compatible `429`/`5xx`/network errors) -> job returns to `QUEUED` (`stage = "waiting to retry"`) with exponential backoff (10 s up to 300 s, max `JOB_MAX_RETRIES=3`).
+- `PermanentError` (corrupt media, no audio stream, invalid API credentials) -> job fails immediately (`FAILED`) without retrying.
 - Worker crashes are handled via Celery `acks_late` + `reject_on_worker_lost`, and segment replacement on `save` keeps retries idempotent.
 
 ## STT engines & capabilities

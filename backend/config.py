@@ -47,8 +47,16 @@ class Settings(BaseSettings):
     stt_device: Literal["auto", "cpu", "cuda"] = "auto"
     stt_compute_type: str = "auto"
     stt_batch_size: int = 4
-    stt_api_base_url: str = "https://api.groq.com/openai/v1"
-    stt_api_key: SecretStr | None = None
+    # Any OpenAI-compatible transcription API (STT_ENGINE=openai_compatible).
+    # The address and model are required for that engine; there is no built-in provider.
+    stt_api_base_url: str | None = None  # e.g. https://<provider>/v1
+    stt_api_model: str | None = None
+    stt_api_key: SecretStr | None = None  # optional: self-hosted servers may need none
+    stt_api_timeout_s: float = Field(default=300.0, gt=0)
+    stt_api_max_upload_mb: float = Field(default=25.0, gt=0)  # the provider's file limit
+    stt_api_upload_format: Literal["flac", "wav", "mp3"] = "flac"
+    stt_api_languages: Annotated[list[str], NoDecode] = []  # empty = every Whisper language
+    stt_api_no_speech_prob: float = Field(default=0.6, ge=0, le=1)  # 1 keeps every segment
     hf_home: Path | None = None  # model cache shared by Docker and local runs
 
     # Audio pre-processing
@@ -67,12 +75,34 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_model: str | None = None
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "stt_api_languages", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("stt_api_languages")
+    @classmethod
+    def _lowercase_codes(cls, value: list[str]) -> list[str]:
+        return [code.lower() for code in value]
+
+    @model_validator(mode="after")
+    def _api_engine_is_configured(self) -> Self:
+        if self.stt_engine == "openai_compatible":
+            missing = [
+                name
+                for name, value in (
+                    ("STT_API_BASE_URL", self.stt_api_base_url),
+                    ("STT_API_MODEL", self.stt_api_model),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(
+                    f"{' and '.join(missing)} must be set when STT_ENGINE=openai_compatible"
+                )
+        return self
 
     @model_validator(mode="after")
     def _no_dev_secrets_in_prod(self) -> Self:
