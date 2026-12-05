@@ -18,7 +18,8 @@ def get_capabilities(_: CurrentPrincipal) -> CapabilitiesOut:
 
     Roles: any authenticated caller.
     """
-    caps = effective_capabilities(get_settings())
+    settings = get_settings()
+    caps = effective_capabilities(settings)
     return CapabilitiesOut(
         engine=caps.engine,
         model=caps.model,
@@ -30,4 +31,5 @@ def get_capabilities(_: CurrentPrincipal) -> CapabilitiesOut:
         auto_detect=caps.auto_detect,
         max_upload_mb=caps.max_upload_mb,
         max_duration_s=caps.max_duration_s,
+        chunk_threshold_s=settings.job_chunk_s + settings.job_chunk_search_s,
     )

@@ -1208,6 +1208,12 @@
             "type": "integer",
             "title": "Max Duration S",
             "description": "Longest accepted recording, in seconds"
+          },
+          "chunk_threshold_s": {
+            "type": "integer",
+            "title": "Chunk Threshold S",
+            "description": "Recordings longer than this (in seconds) are split into pause-aligned chunks",
+            "default": 660
           }
         },
         "type": "object",
@@ -1441,7 +1447,7 @@
               }
             ],
             "title": "Stage",
-            "description": "Pipeline stage now running or last run: normalize, split, load_model, transcribe, postprocess or save. Long audio reports the piece being transcribed, e.g. transcribe:3/12"
+            "description": "Pipeline stage now running or last run: normalize, split (long audio only), transcribe, postprocess or save. Long audio reports the piece being transcribed, e.g. transcribe:3/12"
           },
           "stage_timings": {
             "additionalProperties": {

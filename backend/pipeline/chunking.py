@@ -46,6 +46,12 @@ class ChunkSpan:
         return self.end - self.start
 
 
+def wav_duration(wav_path: Path) -> float:
+    """Duration of a WAV file in seconds from its header, without reading samples."""
+    with wave.open(str(wav_path), "rb") as wav:
+        return wav.getnframes() / wav.getframerate()
+
+
 def frame_energies(wav_path: Path, frame_s: float = FRAME_S) -> tuple[np.ndarray, float]:
     """Loudness (dBFS) of every frame and the total duration, reading the file in blocks."""
     with wave.open(str(wav_path), "rb") as wav:
