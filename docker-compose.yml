@@ -15,8 +15,17 @@ x-backend: &backend
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
+    storage-init: { condition: service_completed_successfully }
 
 services:
+  storage-init:
+    build: { context: ., target: backend }
+    user: root
+    command: ["sh", "-c", "mkdir -p /data/jobs /models && chown appuser:appuser /data /data/jobs /models"]
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - ${HF_HOME:-./models}:/models
+
   api:
     <<: *backend
     ports: ["${API_PORT:-8000}:8000"]
