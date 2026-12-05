@@ -19,7 +19,7 @@ from backend.engines.openai_compatible_engine import (
     to_segments,
 )
 from backend.errors import PermanentError, TransientError
-from tests.conftest import requires_ffmpeg, write_wav
+from tests.backend.helpers import requires_ffmpeg, write_wav
 
 Handler = Callable[[httpx.Request], httpx.Response]
 

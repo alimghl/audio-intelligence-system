@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from backend.api import transcriptions
 from backend.engines.fake import FakeTranscriber
 from backend.pipeline.runner import process_job
-from tests.conftest import requires_ffmpeg, write_wav
+from tests.backend.helpers import requires_ffmpeg, write_wav
 
 pytestmark = requires_ffmpeg
 

@@ -15,7 +15,7 @@ from backend.engines.base import Transcription
 from backend.engines.fake import FakeTranscriber
 from backend.pipeline.runner import process_job
 from backend.schemas import EngineInfo, Segment
-from tests.conftest import requires_ffmpeg, write_wav
+from tests.backend.helpers import requires_ffmpeg, write_wav
 
 pytestmark = requires_ffmpeg
 

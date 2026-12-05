@@ -19,7 +19,7 @@ from backend.pipeline import runner
 from backend.pipeline.subtitles import srt_timestamp, to_srt
 from backend.schemas import JobStatus, Segment
 from backend.worker import tasks
-from tests.conftest import requires_ffmpeg, write_wav
+from tests.backend.helpers import requires_ffmpeg, write_wav
 
 
 @pytest.fixture

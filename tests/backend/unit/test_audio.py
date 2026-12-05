@@ -6,7 +6,7 @@ import pytest
 
 from backend.errors import PermanentError
 from backend.pipeline import audio
-from tests.conftest import requires_ffmpeg, write_wav
+from tests.backend.helpers import requires_ffmpeg, write_wav
 
 pytestmark = requires_ffmpeg
 

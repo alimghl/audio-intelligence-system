@@ -16,7 +16,7 @@ from backend.engines.capabilities import (
     whisper_capabilities,
 )
 from backend.pipeline.audio import SUPPORTED_EXTENSIONS
-from tests.conftest import requires_ffmpeg, write_wav
+from tests.backend.helpers import requires_ffmpeg, write_wav
 
 MakeClient = Callable[..., TestClient]
 

@@ -76,10 +76,10 @@ make worker     # Celery worker (or `make worker-gpu` for local CUDA)
 make frontend   # Streamlit UI (:8501)
 ```
 
-Run tests and linting (tests use SQLite + `fake` engine):
+Run tests and linting (backend tests use SQLite + `fake` engine; frontend tests mock HTTP calls):
 
 ```bash
-make test       # fast test suite (excludes slow real-model tests)
+make test       # backend + frontend suites (excludes slow real-model tests)
 make lint       # ruff check + format check
 ```
 
@@ -98,7 +98,7 @@ backend/
   schemas.py      Pydantic v2 API contracts
   main.py         App factory, X-Request-ID middleware, unified error handler
 frontend/         Streamlit client (talks to REST API only)
-tests/            Unit and API tests (unit/), slow integration tests (integration/)
+tests/            Independent backend (unit/api/integration) and frontend suites
 docs/             Architecture, API, configuration, development, operations and security guides; OpenAPI schema
 ```
 

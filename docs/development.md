@@ -36,16 +36,18 @@ make frontend   # Streamlit UI (:8501)
 | `make api`, `make worker`, `make frontend` | Run app services locally |
 | `make worker-gpu`, `make gpu-check` | Run local worker with CUDA libraries (`gpu` group) / verify CTranslate2 GPU |
 | `make stt FILE=...`, `make stt-gpu FILE=...` | Run the STT engine CLI directly without API/DB |
-| `make test` | Run the fast test suite (SQLite + `fake` engine) |
+| `make test`, `make test-backend`, `make test-frontend` | Run fast test suites (SQLite + `fake` engine / mocked HTTP) |
 | `make test-slow` | Run integration tests (`samples/jfk.flac` with `tiny.en`, and `openai_compatible` if configured) |
 | `make lint`, `make fmt` | Ruff lint + format check / auto-fix |
 | `make openapi` | Regenerate `docs/openapi.json` |
 
 ## Testing
 
-- **Unit (`tests/unit/`):** config, schemas, engines, audio/chunking, post-processing, quality rules, pipeline, DB setup and the transcript player. Audio tests skip automatically if `ffmpeg` is missing.
-- **API (`tests/unit/`, `test_*_api.py`):** FastAPI `TestClient` against temporary SQLite + `fake` engine (including `test_openapi.py`, which enforces summaries, error specs, and `Roles:` docstrings on routes).
-- **Integration (`tests/integration/`):** marked `slow`; requires `samples/jfk.flac` (git-ignored) and downloads `tiny.en` on first run.
+Backend and frontend suites are decoupled: `tests/frontend/` never imports `backend` (uses `httpx.MockTransport`), and `tests/backend/` runs without Streamlit installed.
+
+- **Unit (`tests/backend/unit/`):** config, schemas, engines, audio/chunking, post-processing, quality rules, pipeline, DB setup. Audio tests skip automatically if `ffmpeg` is missing.
+- **API (`tests/backend/api/`):** FastAPI `TestClient` against temporary SQLite + `fake` engine (including `test_openapi.py`, which enforces summaries, error specs, and `Roles:` docstrings on routes).
+- **Integration (`tests/backend/integration/`):** marked `slow`; requires `samples/jfk.flac` (git-ignored) and downloads `tiny.en` on first run.
 
 ## Using a local NVIDIA GPU
 
@@ -95,7 +97,7 @@ Application settings are defined in `backend/config.py`; Compose and web-app var
 1. Implement the `Transcriber` interface from `backend/engines/base.py`: a `name`, `load()` and `transcribe()` returning a `Transcription`.
 2. Map the engine's failures to `TransientError` or `PermanentError`.
 3. Register it in `backend/engines/factory.py` and add its name to the `stt_engine` options in `backend/config.py`.
-4. Add tests alongside `tests/unit/test_engines.py`.
+4. Add tests alongside `tests/backend/unit/test_engines.py`.
 
 ### Add an endpoint
 
@@ -105,7 +107,7 @@ Application settings are defined in `backend/config.py`; Compose and web-app var
 4. Raise `HTTPException` for errors; the shared handler converts it to the standard format.
 5. Add tests covering success, the `401` case, and the role or ownership rules.
 6. Update [api.md](api.md) and run `make openapi` to refresh `docs/openapi.json`.
-7. A route that must work without credentials also has to be added to `PUBLIC_OPERATIONS` in `tests/unit/test_openapi.py`, which makes it a deliberate decision.
+7. A route that must work without credentials also has to be added to `PUBLIC_OPERATIONS` in `tests/backend/api/test_openapi.py`, which makes it a deliberate decision.
 
 ---
 

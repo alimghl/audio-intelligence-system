@@ -1,3 +1,5 @@
+"""The transcript player: untrusted transcript text and URLs must never become markup."""
+
 import json
 import re
 
@@ -5,7 +7,7 @@ import pytest
 
 pytest.importorskip("streamlit", reason="UI dependencies are in the 'ui' group")
 
-from frontend.transcript_player import LOW_CONFIDENCE, build_html, confidence  # noqa: E402
+from transcript_player import LOW_CONFIDENCE, build_html, confidence  # noqa: E402
 
 
 def _segments(html: str) -> list[dict]:

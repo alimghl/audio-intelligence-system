@@ -12,7 +12,7 @@ from backend.engines.device import DeviceChoice
 from backend.engines.factory import get_transcriber
 from backend.engines.fake import FakeTranscriber
 from backend.errors import PermanentError, TransientError
-from tests.conftest import requires_ffmpeg
+from tests.backend.helpers import requires_ffmpeg
 
 
 def _write_wav(path: Path, seconds: float, rate: int = 16_000) -> Path:

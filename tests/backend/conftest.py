@@ -1,8 +1,10 @@
+"""Fixtures for backend tests: an isolated app with SQLite, a temp data folder and the fake engine.
+
+Nothing here needs PostgreSQL, Redis, a model download or network access, so the suite runs
+the same on a laptop and in CI.
+"""
+
 import json
-import math
-import shutil
-import struct
-import wave
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -20,11 +22,6 @@ TEST_USERS = [
     {"username": "bob", "password": "bob-password", "role": "user"},
     {"username": "root", "password": "root-password", "role": "admin"},
 ]
-
-requires_ffmpeg = pytest.mark.skipif(
-    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
-    reason="ffmpeg/ffprobe not installed",
-)
 
 
 def _reset_caches() -> None:
@@ -95,15 +92,3 @@ def login(api: TestClient) -> Callable[[str], dict[str, str]]:
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
     return _login
-
-
-def write_wav(path: Path, seconds: float, rate: int = 16_000, tone_hz: float = 440.0) -> Path:
-    """Write a mono 16-bit WAV with a quiet sine tone."""
-    frames = int(seconds * rate)
-    samples = (int(3000 * math.sin(2 * math.pi * tone_hz * i / rate)) for i in range(frames))
-    with wave.open(str(path), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(rate)
-        wav.writeframes(b"".join(struct.pack("<h", s) for s in samples))
-    return path
