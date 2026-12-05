@@ -104,7 +104,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="Audio Intelligence System",
-        version="0.2.1",
+        version="0.3.0",
         summary=API_SUMMARY,
         description=API_DESCRIPTION,
         openapi_tags=TAGS,
