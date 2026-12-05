@@ -31,12 +31,12 @@ _CHIP = "#6B7185"
 
 # key, title, what happens
 _STAGES = [
-    ("upload", "Uploaded", "File received and checked with ffprobe"),
-    ("normalize", "Preparing audio", "Cleaning up and converting to 16 kHz mono"),
-    ("split", "Splitting long audio", "Cutting long recordings into pieces at pauses"),
-    ("load_model", "Loading speech model", "Instant once loaded; the very first run downloads it"),
-    ("transcribe", "Transcribing", "Whisper is turning speech into timestamped lines"),
-    ("postprocess", "Cleaning transcript", "Removing filler the model invents and fixing overlaps"),
+    ("upload", "Uploaded", "Audio file received and validated"),
+    ("normalize", "Preparing audio", "Cleaning up audio levels and format"),
+    ("split", "Splitting long audio", "Splitting into pieces at pauses if the recording is long"),
+    ("load_model", "Loading speech model", "Initializing the speech recognition engine"),
+    ("transcribe", "Transcribing", "Turning speech into timestamped lines"),
+    ("postprocess", "Cleaning transcript", "Tidying formatting and fixing timing overlaps"),
     ("save", "Saving transcript", "Storing every line with its start and end time"),
 ]
 STAGE_LABELS = {key: title for key, title, _ in _STAGES}
