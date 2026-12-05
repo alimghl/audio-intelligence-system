@@ -29,7 +29,7 @@ Start-up order is handled for you: the API and worker wait until PostgreSQL and 
 
 `docker compose down -v` removes the `pgdata` volume, which contains every user, job and transcript. The uploaded files in `./data` are **not** removed, so they would be left without database records. Delete them too if you want a clean start.
 
-When updating, read the release notes for schema changes. Missing tables and new nullable columns are added at start-up; any other schema change needs a manual migration (see [architecture](architecture.md#data--storage)).
+When updating, read the release notes for schema changes. Missing tables and new nullable columns are added at start-up; any other schema change needs a manual migration (see [limitations](architecture.md#limitations)).
 
 ---
 
@@ -57,7 +57,7 @@ Containers write JSON, one object per line. When you run the API or worker in a 
 {"method": "POST", "path": "/v1/transcriptions", "status": 202, "duration_ms": 412.6, "event": "request", "request_id": "3f0c9e5a7b2d4c1e8a6f9d0b1c2e3f4a", "level": "info", "logger": "backend.main", "timestamp": "2026-12-03T09:41:07.903Z"}
 ```
 
-Every line has `event`, `level`, `logger` and `timestamp`. API lines add `request_id`; worker lines add `job_id` and `attempt`. Query strings are not logged, so signed audio URLs do not end up in the logs.
+Every line has `event`, `level`, `logger` and `timestamp`. API lines add `request_id`; worker lines add `job_id` and `attempt`.
 
 **Following one request.** Every response carries an `X-Request-ID` header, and the same value is on every log line for that request:
 
@@ -98,7 +98,7 @@ Set `LOG_LEVEL=DEBUG` for more detail.
 
 Administrators can read the same lines without server access: open **Logs** in the web app, or call [`GET /v1/admin/logs`](api.md#get-v1adminlogs). Filter by level, service (`api` or `worker`), job ID or text; a job ID shows the whole story of one recording, with each stage and its timing, retries, quality flags and errors. Pasting a request ID into the text filter finds that request.
 
-Lines are stored while `LOG_TO_DB=true` (the default); lines older than `LOG_RETENTION_DAYS` are deleted each time the API or a worker starts. Successful status polls and health checks are not stored. The dashboard's **Errors, 24 h** card counts error-level lines, so it is the first place to look when something seems wrong.
+Storage is controlled by `LOG_TO_DB` and `LOG_RETENTION_DAYS` ([configuration](configuration.md#application)); old lines are pruned when the API or a worker starts. Successful status polls and health checks are not stored. The dashboard's **Errors, 24 h** card counts error-level lines, so it is the first place to look when something seems wrong.
 
 ---
 
@@ -141,7 +141,7 @@ The models folder needs no backup; models are downloaded again when needed.
 ## Scaling
 
 - **More throughput:** each worker handles one job at a time. Run more workers with `docker compose up -d --scale worker=2`. Every worker process loads its own copy of the model, so memory use grows with the count.
-- **Faster jobs:** use a smaller `STT_MODEL` or a GPU (see [development](development.md#using-a-local-nvidia-gpu)). Containers run on the CPU; a GPU worker runs outside Docker. The dashboard's **Speed** card shows how many seconds of audio are transcribed per second and whether that figure comes from CPU or GPU jobs.
+- **Faster jobs:** use a smaller `STT_MODEL` or a [GPU worker](development.md#using-a-local-nvidia-gpu). The dashboard's **Speed** card shows how many seconds of audio are transcribed per second and whether that figure comes from CPU or GPU jobs.
 - **More than one host:** the API and workers share `./data` as a local folder. Spreading them across machines needs shared storage such as a network volume or object storage.
 
 ---
@@ -157,9 +157,9 @@ The models folder needs no backup; models are downloaded again when needed.
 | A job stays `QUEUED` | The worker is not running or cannot reach Redis | `docker compose ps`, then `docker compose logs worker`. Restart it with `docker compose restart worker`. |
 | A job stays `QUEUED` with stage `waiting to retry` | A temporary error occurred and a retry is scheduled | Read the job's `error` field. The next attempt starts after the backoff delay (up to 5 minutes). |
 | A long recording sits at "Transcribing" for a while | It is processed piece by piece | The recording page shows "Piece 3 of 12"; the job's `stage` reads `transcribe:3/12`. On the CPU, an hour of audio takes roughly 10 minutes with `small`. |
-| The first job takes minutes at "Loading speech model" | A non-default model is being downloaded | Wait; it is cached in `./models` afterwards (`small` is preloaded in the Docker image). Check the connection if it never finishes. |
+| The first job takes minutes at "Loading speech model" | A non-default model is being downloaded | Wait; it is cached in `./models` afterwards. Check the connection if it never finishes. |
 | Upload returns `503` "The job queue is unavailable" | Redis is down or unreachable | `docker compose ps`; restart Redis. Upload again, the failed job cannot be resumed. |
-| Upload returns `415` | The file extension is not supported, or it is a video | Convert to one of the accepted formats, or extract the audio from a video with `ffmpeg -i talk.mp4 -vn talk.m4a` (see [API reference](api.md#post-v1transcriptions)). |
+| Upload returns `415` | The file extension is not supported, or it is a video | Convert to an [accepted format](api.md#post-v1transcriptions), or extract the audio from a video. |
 | Upload returns `422` "does not support language" or "cannot detect the language" | The configured model is English only (`*.en`), or the language is not one Whisper knows | Choose a language from `GET /v1/capabilities`, or switch to a multilingual `STT_MODEL`. |
 | Upload returns `422` "not a readable audio file" | The file is damaged, or is not audio | Open it in a media player; re-export it. |
 | Upload returns `413` | The file exceeds `MAX_UPLOAD_MB` | Raise `MAX_UPLOAD_MB` and the web app's `maxUploadSize` together, or compress the audio. |

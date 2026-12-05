@@ -1,4 +1,6 @@
-# Development & configuration
+# Development
+
+Local setup, tests and extending the code. Every setting is described in [configuration](configuration.md).
 
 ## Prerequisites
 
@@ -61,26 +63,7 @@ With `STT_DEVICE=auto`, CTranslate2 selects `int8_float16` on CUDA and falls bac
 
 ## Using an OpenAI-compatible STT API
 
-To offload transcription (Groq, OpenAI, or a self-hosted Whisper server) without a local model or GPU:
-
-```env
-STT_ENGINE=openai_compatible
-STT_API_BASE_URL=https://api.groq.com/openai/v1
-STT_API_MODEL=whisper-large-v3-turbo
-STT_API_KEY=...
-```
-
-Both `STT_API_BASE_URL` and `STT_API_MODEL` are required at startup when `STT_ENGINE=openai_compatible`. Pieces are encoded (FLAC by default) and capped by `STT_API_MAX_UPLOAD_MB` (25 MB default).
-
-## Key configuration & security notes
-
-Application settings are defined in `backend/config.py`; Compose and web-app variables are listed in [configuration.md](configuration.md). All are documented in [.env.example](../.env.example).
-
-- **Production guard:** setting `APP_ENV=prod` refuses startup if `API_KEY` is `change-me` or `AUTH_SECRET` is unset; replace the `.env.example` placeholders yourself.
-- **User seeding:** `SEED_USERS` only inserts accounts that do not yet exist; changing passwords/roles in `.env` does not update existing DB rows.
-- **Browser audio playback:** `PUBLIC_API_URL` must be reachable from the user's browser (Compose sets `http://localhost:${API_PORT:-8000}` for the frontend container).
-- **Compose overrides:** `docker-compose.yml` overrides `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME`, and `STT_DEVICE` inside containers.
-- **Database logs:** `LOG_TO_DB=true` writes INFO+ structured logs to `app_logs` (pruned after `LOG_RETENTION_DAYS`); `GET /health` and successful job status polls are excluded.
+Set `STT_ENGINE=openai_compatible` to transcribe without a local model or GPU. The required settings and provider examples are in [configuration](configuration.md#speech-to-text-over-an-openai-compatible-api).
 
 ## Extending the system
 
@@ -89,7 +72,7 @@ Application settings are defined in `backend/config.py`; Compose and web-app var
 1. Write the work as a function in `backend/pipeline/` that raises `TransientError` or `PermanentError` for failures.
 2. In `process_job` (`backend/pipeline/runner.py`), wrap the call in `with _stage(job_id, "<name>", timings):`.
 3. Add the stage to `_PROGRESS_AFTER` with the progress value it reaches when it completes. Values must increase in stage order and the last is `1.0`.
-4. Add the stage name to the table in [api.md](api.md#job-lifecycle) and [architecture.md](architecture.md#pipeline--long-audio-handling).
+4. Add the stage to the table in [architecture](architecture.md#pipeline).
 5. Make the stage safe to run twice; retries and worker restarts re-run the job.
 
 ### Add a speech engine
