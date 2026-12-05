@@ -12,9 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from backend import storage
+from backend.api.openapi import errors
 from backend.config import get_settings
 from backend.db.models import Job
 from backend.db.session import DbSession
+from backend.engines.capabilities import effective_capabilities
 from backend.errors import PermanentError
 from backend.observability import bind_context, get_logger
 from backend.pipeline import audio
@@ -27,6 +29,7 @@ from backend.schemas import (
     JobStatus,
     JobSummary,
     MediaLink,
+    QualityReport,
     Segment,
     TranscriptResult,
 )
@@ -41,53 +44,96 @@ media_router = APIRouter(prefix="/v1/media", tags=["transcriptions"])
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
 _AUDIO_LINK_TTL_S = 3600
 
+_AUDIO_BODY = {
+    200: {
+        "description": "The original audio file. Supports `Range` requests.",
+        "content": {"audio/*": {"schema": {"type": "string", "format": "binary"}}},
+    }
+}
+_SRT_BODY = {
+    200: {
+        "description": "JSON transcript, or an SRT file when `format=srt`.",
+        "content": {
+            "application/x-subrip": {
+                "schema": {"type": "string"},
+                "example": "1\n00:00:00,000 --> 00:00:04,200\nThanks for calling.\n",
+            }
+        },
+    }
+}
+
 
 def enqueue(job_id: UUID) -> None:
     """Hand the job to the worker. Kept separate so tests can replace it."""
     celery_app.send_task(TRANSCRIBE_TASK, args=[str(job_id)])
 
 
-@router.post("", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Upload audio for transcription",
+    response_description="The job was queued.",
+    responses=errors(401, 413, 415, 422, 503),
+)
 def create_transcription(
     principal: CurrentPrincipal,
     session: DbSession,
     file: Annotated[UploadFile, File(description="Audio file to transcribe")],
     language: Annotated[str | None, Form(description="ISO 639-1 code; empty = detect")] = None,
 ) -> JobCreated:
-    """Upload audio and start a background transcription job."""
+    """Upload an audio file (multipart form) and start a background transcription job.
+
+    The file type, language, size and duration are checked against `GET /v1/capabilities`
+    before anything is queued. The response returns at once with `202` and a `job_id`; poll
+    `GET /v1/transcriptions/{job_id}` until `status` is `DONE` or `FAILED`.
+
+    Roles: any authenticated caller. The job belongs to the signed-in user.
+    """
     settings = get_settings()
+    caps = effective_capabilities(settings)
     filename = Path(file.filename or "").name
-    if Path(filename).suffix.lower() not in audio.SUPPORTED_EXTENSIONS:
-        supported = ", ".join(sorted(audio.SUPPORTED_EXTENSIONS))
+    if Path(filename).suffix.lower() not in caps.formats:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            f"Unsupported file type. Use one of: {supported}",
+            f"Unsupported file type. Use one of: {', '.join(sorted(caps.formats))}",
         )
     language = (language or "").strip().lower() or None
     if language and not _LANGUAGE.match(language):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "language must be an ISO code")
-    if file.size is not None and file.size > settings.max_upload_bytes:
-        raise _too_large(settings.max_upload_mb)
+    if language and language not in caps.languages:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"The speech model '{caps.model}' does not support language '{language}'. "
+            + _supported_languages(caps.languages),
+        )
+    if not language and not caps.auto_detect:
+        only = next(iter(caps.languages))
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"The speech model '{caps.model}' cannot detect the language. Choose '{only}'.",
+        )
+    if file.size is not None and file.size > caps.max_upload_mb * 1024 * 1024:
+        raise _too_large(caps.max_upload_mb)
 
     job_id = uuid4()
     bind_context(job_id=str(job_id))
     destination = storage.original_path(job_id, filename)
     try:
-        size = storage.save_upload(file.file, destination, settings.max_upload_bytes)
+        size = storage.save_upload(file.file, destination, caps.max_upload_mb * 1024 * 1024)
         info = audio.probe(destination)
     except storage.UploadTooLargeError:
         storage.delete_job_files(job_id)
-        raise _too_large(settings.max_upload_mb) from None
+        raise _too_large(caps.max_upload_mb) from None
     except PermanentError as exc:
         storage.delete_job_files(job_id)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc).capitalize()) from exc
 
-    if info.duration_s > settings.max_duration_s:
+    if info.duration_s > caps.max_duration_s:
         storage.delete_job_files(job_id)
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             f"Audio is {info.duration_s / 60:.0f} min long; "
-            f"the limit is {settings.max_duration_s / 60:.0f} min",
+            f"the limit is {caps.max_duration_s / 60:.0f} min",
         )
 
     job = Job(
@@ -114,13 +160,16 @@ def create_transcription(
     return JobCreated(job_id=job_id, status=job.status)
 
 
-@router.get("")
+@router.get("", summary="List transcription jobs", responses=errors(401, 422))
 def list_transcriptions(
     principal: CurrentPrincipal,
     session: DbSession,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    limit: Annotated[int, Query(ge=1, le=200, description="Most jobs to return")] = 50,
 ) -> JobList:
-    """Most recent jobs first. Users see their own; admins and service clients see all."""
+    """Most recent jobs first.
+
+    Roles: `user` sees their own jobs; `admin` and `service` see all jobs.
+    """
     query = select(Job).options(selectinload(Job.owner)).order_by(Job.created_at.desc())
     if not principal.sees_all_jobs:
         query = query.where(Job.owner_id == principal.user_id)
@@ -128,8 +177,12 @@ def list_transcriptions(
     return JobList(items=[_summary(job) for job in jobs])
 
 
-@router.get("/{job_id}")
+@router.get("/{job_id}", summary="Get job status", responses=errors(401, 404, 422))
 def get_transcription(job_id: UUID, principal: CurrentPrincipal, session: DbSession) -> JobDetail:
+    """Status, stage, progress, per-stage timings, attempts, error and quality report.
+
+    Roles: the owner, `admin`, `service`. Other users get `404`.
+    """
     job = _visible_job(session, job_id, principal)
     return JobDetail(
         **_summary(job).model_dump(),
@@ -140,17 +193,30 @@ def get_transcription(job_id: UUID, principal: CurrentPrincipal, session: DbSess
         attempts=job.attempts,
         error=job.error,
         finished_at=job.finished_at,
+        quality=_quality(job),
     )
 
 
-@router.get("/{job_id}/result", response_model=TranscriptResult)
+@router.get(
+    "/{job_id}/result",
+    response_model=TranscriptResult,
+    summary="Download the transcript",
+    responses={**_SRT_BODY, **errors(401, 404, 409, 422)},
+)
 def get_result(
     job_id: UUID,
     principal: CurrentPrincipal,
     session: DbSession,
-    format: Annotated[Literal["json", "srt"], Query()] = "json",  # noqa: A002
+    format: Annotated[  # noqa: A002
+        Literal["json", "srt"], Query(description="json for segments, srt for subtitles")
+    ] = "json",
 ) -> TranscriptResult | PlainTextResponse:
-    """The transcript as JSON (segments with timestamps) or as an SRT subtitle file."""
+    """The transcript as JSON (segments with timestamps) or as an SRT subtitle file.
+
+    Returns `409` until the job is `DONE`.
+
+    Roles: the owner, `admin`, `service`. Other users get `404`.
+    """
     job = _visible_job(session, job_id, principal)
     if job.status != JobStatus.DONE:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Transcript not ready (job is {job.status})")
@@ -174,19 +240,36 @@ def get_result(
         duration=job.duration_s or 0.0,
         engine=EngineInfo.model_validate(job.engine),
         segments=segments,
-        chunks=[],
+        quality=_quality(job),
     )
 
 
-@router.get("/{job_id}/audio")
+@router.get(
+    "/{job_id}/audio",
+    response_class=FileResponse,
+    summary="Download the original audio",
+    responses={**_AUDIO_BODY, **errors(401, 404, 422)},
+)
 def get_audio(job_id: UUID, principal: CurrentPrincipal, session: DbSession) -> FileResponse:
-    """The original upload, for playback next to the transcript."""
+    """The original upload as an attachment.
+
+    Browsers cannot add auth headers to `<audio>` tags; use the audio-link endpoint for that.
+
+    Roles: the owner, `admin`, `service`. Other users get `404`.
+    """
     return _audio_file(_visible_job(session, job_id, principal))
 
 
-@router.get("/{job_id}/audio-link")
+@router.get(
+    "/{job_id}/audio-link", summary="Get a signed audio URL", responses=errors(401, 404, 422)
+)
 def get_audio_link(job_id: UUID, principal: CurrentPrincipal, session: DbSession) -> MediaLink:
-    """A short-lived signed URL for the audio, for players that cannot send auth headers."""
+    """A signed URL for the audio, valid for one hour, for players that cannot send headers.
+
+    Anyone holding the URL can play the file until it expires, so do not log or share it.
+
+    Roles: the owner, `admin`, `service`. Other users get `404`.
+    """
     job = _visible_job(session, job_id, principal)
     expires_at = int(time.time()) + _AUDIO_LINK_TTL_S
     signature = sign_media(f"audio:{job.id}", expires_at)
@@ -196,14 +279,23 @@ def get_audio_link(job_id: UUID, principal: CurrentPrincipal, session: DbSession
     )
 
 
-@media_router.get("/{job_id}/audio")
+@media_router.get(
+    "/{job_id}/audio",
+    response_class=FileResponse,
+    summary="Stream audio from a signed URL",
+    responses={**_AUDIO_BODY, **errors(403, 404, 422)},
+)
 def get_signed_audio(
     job_id: UUID,
     session: DbSession,
-    expires: Annotated[int, Query()],
-    signature: Annotated[str, Query(max_length=128)],
+    expires: Annotated[int, Query(description="Unix time the link expires")],
+    signature: Annotated[str, Query(max_length=128, description="HMAC from the audio-link")],
 ) -> FileResponse:
-    """Serve audio for a signed link. Supports Range requests, so players can seek."""
+    """Serve audio for a URL from the audio-link endpoint. Supports `Range`, so players can seek.
+
+    Roles: no authentication; the signature is the credential. A wrong or expired signature
+    returns `403`.
+    """
     if not media_signature_valid(f"audio:{job_id}", expires, signature):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This audio link is invalid or has expired")
     job = session.get(Job, job_id)
@@ -241,8 +333,20 @@ def _summary(job: Job) -> JobSummary:
         duration_s=job.duration_s,
         owner=job.owner.username if job.owner else None,
         owner_name=job.owner.full_name if job.owner else None,
+        needs_review=bool(job.quality and job.quality.get("flags")),
         created_at=job.created_at,
     )
+
+
+def _quality(job: Job) -> QualityReport | None:
+    return QualityReport.model_validate(job.quality) if job.quality else None
+
+
+def _supported_languages(languages: dict[str, str]) -> str:
+    """Short enough for an error message: list a few, point to the full list otherwise."""
+    if len(languages) <= 12:
+        return f"Supported: {', '.join(sorted(languages))}"
+    return "See GET /v1/capabilities for the supported languages."
 
 
 def _too_large(limit_mb: int) -> HTTPException:

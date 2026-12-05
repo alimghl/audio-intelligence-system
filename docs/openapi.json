@@ -1,0 +1,2269 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Audio Intelligence System",
+    "summary": "Upload call recordings and get timestamped transcripts back.",
+    "description": "Speech-to-text as a service. Upload an audio file, poll the job, then download the\ntranscript as JSON (segments with timestamps and quality flags) or as SRT subtitles.\n\n## Authentication\n\nEvery endpoint except `GET /health`, `POST /v1/auth/login` and signed media links needs\ncredentials. Send **one** of:\n\n| Scheme | Header | Who uses it |\n|---|---|---|\n| Bearer token | `Authorization: Bearer <token>` | People. Get a token from `POST /v1/auth/login`. |\n| API key | `X-API-Key: <key>` | Trusted services and scripts. The key is set by `API_KEY`. |\n\nIf both are sent, the Bearer token wins. Missing or invalid credentials return `401`.\n\n## Roles\n\n| Role | How you get it | What it can see |\n|---|---|---|\n| `user` | Bearer token of a regular account | Only the recordings this user uploaded |\n| `admin` | Bearer token of an administrator account | All recordings, `/v1/admin/*` |\n| `service` | `X-API-Key` | All recordings, `/v1/admin/*` |\n\nA recording that belongs to someone else returns `404`, exactly like one that does not\nexist, so ids cannot be probed. Calling an admin endpoint without an admin role returns\n`403`.\n\n## Errors\n\nEvery error has the same JSON body, whatever the status code:\n\n```json\n{\"error\": {\"code\": \"not_found\", \"message\": \"Transcription not found\"}}\n```\n\n`code` is stable and safe to branch on; `message` is readable and safe to show to users.\n\n## Request ids\n\nEach response carries an `X-Request-ID` header. Send your own (letters, digits and `-`,\nup to 64 characters) to trace a request through the API and worker logs.",
+    "version": "0.2.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Liveness check",
+        "description": "Returns `ok` while the API process is serving requests.\n\nRoles: no authentication.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/whoami": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Check credentials",
+        "description": "Who the API thinks you are. Use it to test a token or API key.\n\nRoles: any authenticated caller.",
+        "operationId": "whoami",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhoAmI"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ]
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in",
+        "description": "Exchange a username and password for a Bearer token.\n\nSend the returned `access_token` as `Authorization: Bearer <token>` on later calls. The\ntoken expires after `expires_in` seconds; sign in again to get a new one. Wrong username,\nwrong password and disabled accounts all return the same `401`.\n\nRoles: no authentication.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Current user",
+        "description": "The account behind the Bearer token.\n\nService clients (API key) have no user profile and get `404`.\n\nRoles: `user`, `admin`.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ]
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "tags": [
+          "capabilities"
+        ],
+        "summary": "Accepted formats, languages and limits",
+        "description": "What the configured speech model accepts: formats, languages and limits.\n\nClients (including the web app) build their file and language pickers from this, and the\nupload endpoint enforces exactly the same lists.\n\nRoles: any authenticated caller.",
+        "operationId": "get_capabilities",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Usage and performance overview",
+        "description": "Usage, performance and quality metrics across all users.\n\nIncludes totals, a 14-day trend, per-user usage, quality flag counts, processing speed\nand the number of error log lines in the last 24 hours.\n\nRoles: `admin`, `service`.",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is authenticated but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/logs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Search application logs",
+        "description": "Recent application log lines from the API and the worker, newest first.\n\nPage through older lines by passing `next_before_id` from the response as `before_id`.\nOnly available when the database log sink is on (`LOG_TO_DB=true`).\n\nRoles: `admin`, `service`.",
+        "operationId": "logs",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Minimum level: debug, info, warning, error or critical",
+              "default": "info",
+              "title": "Level"
+            },
+            "description": "Minimum level: debug, info, warning, error or critical"
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(api|worker)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only lines from this service",
+              "title": "Service"
+            },
+            "description": "Only lines from this service"
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 36
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only lines about this job",
+              "title": "Job Id"
+            },
+            "description": "Only lines about this job"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text in the event name, or an exact request id",
+              "title": "Q"
+            },
+            "description": "Text in the event name, or an exact request id"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Lines per page",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "Lines per page"
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only entries older than this id",
+              "title": "Before Id"
+            },
+            "description": "Only entries older than this id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is authenticated but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcriptions": {
+      "post": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "Upload audio for transcription",
+        "description": "Upload an audio file (multipart form) and start a background transcription job.\n\nThe file type, language, size and duration are checked against `GET /v1/capabilities`\nbefore anything is queued. The response returns at once with `202` and a `job_id`; poll\n`GET /v1/transcriptions/{job_id}` until `status` is `DONE` or `FAILED`.\n\nRoles: any authenticated caller. The job belongs to the signed-in user.",
+        "operationId": "create_transcription",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_transcription"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job was queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobCreated"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload is larger than the configured limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The file type is not accepted by the speech model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required backend service (the job queue) is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "List transcription jobs",
+        "description": "Most recent jobs first.\n\nRoles: `user` sees their own jobs; `admin` and `service` see all jobs.",
+        "operationId": "list_transcriptions",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "Most jobs to return",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Most jobs to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcriptions/{job_id}": {
+      "get": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "Get job status",
+        "description": "Status, stage, progress, per-stage timings, attempts, error and quality report.\n\nRoles: the owner, `admin`, `service`. Other users get `404`.",
+        "operationId": "get_transcription",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcriptions/{job_id}/result": {
+      "get": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "Download the transcript",
+        "description": "The transcript as JSON (segments with timestamps) or as an SRT subtitle file.\n\nReturns `409` until the job is `DONE`.\n\nRoles: the owner, `admin`, `service`. Other users get `404`.",
+        "operationId": "get_result",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "srt"
+              ],
+              "type": "string",
+              "description": "json for segments, srt for subtitles",
+              "default": "json",
+              "title": "Format"
+            },
+            "description": "json for segments, srt for subtitles"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON transcript, or an SRT file when `format=srt`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptResult"
+                }
+              },
+              "application/x-subrip": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "1\n00:00:00,000 --> 00:00:04,200\nThanks for calling.\n"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The resource is not in the right state yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcriptions/{job_id}/audio": {
+      "get": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "Download the original audio",
+        "description": "The original upload as an attachment.\n\nBrowsers cannot add auth headers to `<audio>` tags; use the audio-link endpoint for that.\n\nRoles: the owner, `admin`, `service`. Other users get `404`.",
+        "operationId": "get_audio",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original audio file. Supports `Range` requests.",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcriptions/{job_id}/audio-link": {
+      "get": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "Get a signed audio URL",
+        "description": "A signed URL for the audio, valid for one hour, for players that cannot send headers.\n\nAnyone holding the URL can play the file until it expires, so do not log or share it.\n\nRoles: the owner, `admin`, `service`. Other users get `404`.",
+        "operationId": "get_audio_link",
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BearerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media/{job_id}/audio": {
+      "get": {
+        "tags": [
+          "transcriptions"
+        ],
+        "summary": "Stream audio from a signed URL",
+        "description": "Serve audio for a URL from the audio-link endpoint. Supports `Range`, so players can seek.\n\nRoles: no authentication; the signature is the credential. A wrong or expired signature\nreturns `403`.",
+        "operationId": "get_signed_audio",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Unix time the link expires",
+              "title": "Expires"
+            },
+            "description": "Unix time the link expires"
+          },
+          {
+            "name": "signature",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "HMAC from the audio-link",
+              "title": "Signature"
+            },
+            "description": "HMAC from the audio-link"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original audio file. Supports `Range` requests.",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is authenticated but not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is invalid; `message` says which field and why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminOverview": {
+        "properties": {
+          "users": {
+            "type": "integer",
+            "title": "Users"
+          },
+          "jobs": {
+            "type": "integer",
+            "title": "Jobs"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "active": {
+            "type": "integer",
+            "title": "Active",
+            "description": "Jobs queued or processing right now"
+          },
+          "audio_s": {
+            "type": "number",
+            "title": "Audio S",
+            "description": "Total seconds of audio transcribed successfully"
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "title": "Storage Bytes"
+          },
+          "avg_processing_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Processing S",
+            "description": "Mean time from start to finish"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/DailyUsage"
+            },
+            "type": "array",
+            "title": "Daily",
+            "description": "Last 14 days, oldest first"
+          },
+          "languages": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Languages",
+            "description": "Most common languages and their job counts"
+          },
+          "per_user": {
+            "items": {
+              "$ref": "#/components/schemas/UserUsage"
+            },
+            "type": "array",
+            "title": "Per User",
+            "description": "Busiest users first"
+          },
+          "flagged": {
+            "type": "integer",
+            "title": "Flagged",
+            "description": "Finished jobs whose transcript has quality flags"
+          },
+          "flag_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Flag Counts",
+            "description": "How often each quality flag was raised"
+          },
+          "retried": {
+            "type": "integer",
+            "title": "Retried",
+            "description": "Jobs that needed more than one attempt"
+          },
+          "realtime_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realtime Factor",
+            "description": "Seconds of audio transcribed per second of processing, for the device named in `speed_device`"
+          },
+          "speed_device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Device",
+            "description": "Device (`cpu`, `cuda` or `api`) the latest finished job ran on; `realtime_factor` only counts jobs on this device"
+          },
+          "p95_processing_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Processing S",
+            "description": "95th percentile processing time"
+          },
+          "log_errors_24h": {
+            "type": "integer",
+            "title": "Log Errors 24H",
+            "description": "Error-level log lines in the last 24 hours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "users",
+          "jobs",
+          "done",
+          "failed",
+          "active",
+          "audio_s",
+          "storage_bytes",
+          "avg_processing_s",
+          "daily",
+          "languages",
+          "per_user",
+          "flagged",
+          "flag_counts",
+          "retried",
+          "realtime_factor",
+          "speed_device",
+          "p95_processing_s",
+          "log_errors_24h"
+        ],
+        "title": "AdminOverview",
+        "description": "Usage, performance and quality across all users."
+      },
+      "Body_create_transcription": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Audio file to transcribe"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language",
+            "description": "ISO 639-1 code; empty = detect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_create_transcription"
+      },
+      "CapabilitiesOut": {
+        "properties": {
+          "engine": {
+            "type": "string",
+            "title": "Engine"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "formats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formats",
+            "description": "Accepted file extensions, with the dot"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageOption"
+            },
+            "type": "array",
+            "title": "Languages"
+          },
+          "auto_detect": {
+            "type": "boolean",
+            "title": "Auto Detect",
+            "description": "Whether the language can be left for the model to find"
+          },
+          "max_upload_mb": {
+            "type": "integer",
+            "title": "Max Upload Mb",
+            "description": "Largest accepted upload, in MB"
+          },
+          "max_duration_s": {
+            "type": "integer",
+            "title": "Max Duration S",
+            "description": "Longest accepted recording, in seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engine",
+          "model",
+          "formats",
+          "languages",
+          "auto_detect",
+          "max_upload_mb",
+          "max_duration_s"
+        ],
+        "title": "CapabilitiesOut",
+        "description": "What this deployment accepts. Clients should build their pickers from this."
+      },
+      "DailyUsage": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date",
+            "description": "ISO date (UTC)"
+          },
+          "jobs": {
+            "type": "integer",
+            "title": "Jobs"
+          },
+          "audio_min": {
+            "type": "number",
+            "title": "Audio Min",
+            "description": "Minutes of audio uploaded that day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "jobs",
+          "audio_min"
+        ],
+        "title": "DailyUsage"
+      },
+      "EngineInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Engine, e.g. faster_whisper"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "Model name, e.g. small"
+          },
+          "device": {
+            "type": "string",
+            "title": "Device",
+            "description": "cpu or cuda, or api for an OpenAI-compatible API"
+          },
+          "compute_type": {
+            "type": "string",
+            "title": "Compute Type",
+            "description": "Numeric precision, e.g. int8 or float16; for an API, its host name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "model",
+          "device",
+          "compute_type"
+        ],
+        "title": "EngineInfo",
+        "description": "The speech model that produced a transcript."
+      },
+      "ErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable machine-readable code, e.g. not_found"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Readable explanation, safe to show to users"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorBody"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "description": "The body of every error response.",
+        "examples": [
+          {
+            "error": {
+              "code": "not_found",
+              "message": "Transcription not found"
+            }
+          }
+        ]
+      },
+      "HealthOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "HealthOut"
+      },
+      "JobCreated": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id",
+            "description": "Use it to poll GET /v1/transcriptions/{job_id}"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "status"
+        ],
+        "title": "JobCreated",
+        "description": "The upload was accepted and queued.",
+        "examples": [
+          {
+            "job_id": "56e27db9-19fc-4915-9e93-f2426debfa4a",
+            "status": "QUEUED"
+          }
+        ]
+      },
+      "JobDetail": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "Original file name of the upload"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "progress": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "description": "0 to 1"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S",
+            "description": "Audio length in seconds"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner",
+            "description": "Username of the uploader"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name",
+            "description": "Full name of the uploader"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review",
+            "description": "The transcript has quality flags",
+            "default": false
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage",
+            "description": "Pipeline stage now running or last run: normalize, split, load_model, transcribe, postprocess or save. Long audio reports the piece being transcribed, e.g. transcribe:3/12"
+          },
+          "stage_timings": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Stage Timings",
+            "description": "Seconds per stage"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes",
+            "description": "Size of the uploaded file"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language",
+            "description": "Transcript language once known"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "description": "How many times the worker ran this job",
+            "default": 0
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Why the job failed, if it did"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "filename",
+          "status",
+          "progress",
+          "created_at",
+          "size_bytes"
+        ],
+        "title": "JobDetail",
+        "description": "Everything known about one job, including timings and errors."
+      },
+      "JobList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobSummary"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "JobList"
+      },
+      "JobStatus": {
+        "type": "string",
+        "enum": [
+          "QUEUED",
+          "PROCESSING",
+          "DONE",
+          "FAILED"
+        ],
+        "title": "JobStatus",
+        "description": "Lifecycle of a transcription job: QUEUED -> PROCESSING -> DONE or FAILED."
+      },
+      "JobSummary": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "Original file name of the upload"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "progress": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "description": "0 to 1"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S",
+            "description": "Audio length in seconds"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner",
+            "description": "Username of the uploader"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name",
+            "description": "Full name of the uploader"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review",
+            "description": "The transcript has quality flags",
+            "default": false
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "filename",
+          "status",
+          "progress",
+          "created_at"
+        ],
+        "title": "JobSummary",
+        "description": "One job in a list."
+      },
+      "LanguageOption": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "ISO 639-1 code to send as `language`"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "English name, for display"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "LanguageOption"
+      },
+      "LogEntry": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level",
+            "description": "debug, info, warning, error or critical"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service",
+            "description": "api or worker"
+          },
+          "logger": {
+            "type": "string",
+            "title": "Logger",
+            "description": "Python module that wrote the line"
+          },
+          "event": {
+            "type": "string",
+            "title": "Event",
+            "description": "Event name, e.g. job_created"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data",
+            "description": "Remaining structured fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ts",
+          "level",
+          "service",
+          "logger",
+          "event"
+        ],
+        "title": "LogEntry",
+        "description": "One structured log line from the API or the worker."
+      },
+      "LogList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LogEntry"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Newest first"
+          },
+          "next_before_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before Id",
+            "description": "Pass as before_id to load older entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_before_id"
+        ],
+        "title": "LogList"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "examples": [
+          {
+            "password": "change-me-demo",
+            "username": "demo"
+          }
+        ]
+      },
+      "MediaLink": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Path on this API; valid without auth headers until expires_at"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "MediaLink",
+        "description": "A time-limited URL that works without auth headers."
+      },
+      "QualityFlag": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable identifier, e.g. too_few_words"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "error"
+            ],
+            "title": "Severity"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Readable explanation, safe to show to users"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "title": "QualityFlag",
+        "description": "Something about a transcript that a person should look at."
+      },
+      "QualityMetrics": {
+        "properties": {
+          "words": {
+            "type": "integer",
+            "title": "Words",
+            "description": "Words in the transcript"
+          },
+          "words_per_min": {
+            "type": "number",
+            "title": "Words Per Min",
+            "description": "Speaking rate over the whole recording"
+          },
+          "speech_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Ratio",
+            "description": "Share of the audio with speech"
+          },
+          "mean_logprob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Logprob",
+            "description": "Mean segment confidence"
+          },
+          "low_confidence_share": {
+            "type": "number",
+            "title": "Low Confidence Share",
+            "description": "Share of segments the model was unsure of"
+          },
+          "detected_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected Language",
+            "description": "Language the model heard"
+          },
+          "language_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Probability",
+            "description": "Model confidence in detected_language, 0 to 1"
+          }
+        },
+        "type": "object",
+        "required": [
+          "words",
+          "words_per_min",
+          "low_confidence_share"
+        ],
+        "title": "QualityMetrics",
+        "description": "Numbers the quality flags are derived from."
+      },
+      "QualityReport": {
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/QualityFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/QualityMetrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flags",
+          "metrics"
+        ],
+        "title": "QualityReport",
+        "description": "Automatic checks on a finished transcript. Any flag means it needs review."
+      },
+      "Segment": {
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start",
+            "description": "Seconds from the start of the original audio"
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "End",
+            "description": "Seconds from the start of the original audio"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Id",
+            "description": "Position of the segment in the transcript, from 0"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "What was said"
+          },
+          "avg_logprob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Logprob",
+            "description": "Model confidence; closer to 0 is more confident"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "id",
+          "text"
+        ],
+        "title": "Segment",
+        "description": "One transcribed segment with timestamps."
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token",
+            "description": "Signed JWT"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Seconds until the token expires"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in",
+          "user"
+        ],
+        "title": "TokenResponse",
+        "description": "Send access_token as `Authorization: Bearer <access_token>`."
+      },
+      "TranscriptResult": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language",
+            "description": "ISO 639-1 code of the transcript language"
+          },
+          "duration": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Duration",
+            "description": "Length of the audio in seconds"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/EngineInfo"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "language",
+          "duration",
+          "engine",
+          "segments"
+        ],
+        "title": "TranscriptResult",
+        "description": "Full pipeline result: returned by GET /result?format=json.",
+        "examples": [
+          {
+            "duration": 182.4,
+            "engine": {
+              "compute_type": "float16",
+              "device": "cuda",
+              "model": "small",
+              "name": "faster_whisper"
+            },
+            "job_id": "56e27db9-19fc-4915-9e93-f2426debfa4a",
+            "language": "en",
+            "segments": [
+              {
+                "avg_logprob": -0.21,
+                "end": 4.2,
+                "id": 0,
+                "start": 0.0,
+                "text": "Thanks for calling, how can I help?"
+              }
+            ]
+          }
+        ]
+      },
+      "UserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "full_name",
+          "role"
+        ],
+        "title": "UserOut",
+        "description": "A user account. Passwords are never returned."
+      },
+      "UserUsage": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "title": "Role"
+          },
+          "jobs": {
+            "type": "integer",
+            "title": "Jobs",
+            "description": "All uploads"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "description": "Uploads transcribed successfully"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "audio_s": {
+            "type": "number",
+            "title": "Audio S",
+            "description": "Seconds of audio transcribed successfully"
+          },
+          "storage_bytes": {
+            "type": "integer",
+            "title": "Storage Bytes",
+            "description": "Disk used by this user's uploads"
+          },
+          "last_upload_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Upload At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "full_name",
+          "role",
+          "jobs",
+          "done",
+          "failed",
+          "audio_s",
+          "storage_bytes",
+          "last_upload_at"
+        ],
+        "title": "UserUsage",
+        "description": "Usage totals for one account."
+      },
+      "WhoAmI": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject",
+            "description": "Username, or service-client for the API key"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "service",
+              "user",
+              "admin"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "role"
+        ],
+        "title": "WhoAmI",
+        "description": "The caller as resolved from the credentials."
+      }
+    },
+    "securitySchemes": {
+      "ApiKey": {
+        "type": "apiKey",
+        "description": "Service key (role `service`). Configured with the API_KEY setting.",
+        "in": "header",
+        "name": "X-API-Key"
+      },
+      "BearerToken": {
+        "type": "http",
+        "description": "Access token from POST /v1/auth/login (role `user` or `admin`).",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Sign in and inspect the current account."
+    },
+    {
+      "name": "transcriptions",
+      "description": "Upload audio, follow the background job and fetch the transcript."
+    },
+    {
+      "name": "capabilities",
+      "description": "Formats, languages and limits of the configured speech model."
+    },
+    {
+      "name": "admin",
+      "description": "Usage, performance and log reporting. Roles: `admin`, `service`."
+    },
+    {
+      "name": "ops",
+      "description": "Liveness and credential checks."
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 import streamlit as st
 from common import is_admin, landing_view
 from styles import CSS, LOGGED_OUT_CSS
-from views import dashboard, footer, home, login, recording, sidebar
+from views import dashboard, footer, home, login, logs, recording, sidebar
 
 st.set_page_config(
     page_title="Audio Intelligence",
@@ -21,7 +21,9 @@ else:
     view = st.session_state.get("view") or landing_view()
     if view == "dashboard" and is_admin():
         dashboard.render()
-    elif view in ("home", "dashboard"):
+    elif view == "logs" and is_admin():
+        logs.render()
+    elif view in ("home", "dashboard", "logs"):
         home.render()
     else:
         recording.render(view)

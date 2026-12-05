@@ -45,7 +45,7 @@ Two credential types are accepted by the same dependency (`get_principal` in `ba
 
 **Passwords** are stored as salted scrypt hashes (`scrypt$n$r$p$salt$digest`, cost parameters 2^14, 8 and 1) and checked with a constant-time comparison. Login behaves the same for an unknown user, a wrong password and a disabled account: it returns the same `401` message, and a dummy hash is verified for unknown users so response time does not reveal which usernames exist.
 
-**Secrets** (`API_KEY`, `AUTH_SECRET` and seed-user passwords) are typed as secret values, which are not printed when settings are displayed. `DATABASE_URL`, including its password, is a plain string. With `APP_ENV=prod` the application refuses to start while `API_KEY` or `AUTH_SECRET` still have their built-in development values.
+**Secrets** (`API_KEY`, `AUTH_SECRET`, `STT_API_KEY` and seed-user passwords) are typed as secret values, which are not printed when settings are displayed. `DATABASE_URL`, including its password, is a plain string. With `APP_ENV=prod` the application refuses to start while `API_KEY` or `AUTH_SECRET` still have their built-in development values.
 
 ---
 
@@ -60,7 +60,7 @@ Two credential types are accepted by the same dependency (`get_principal` in `ba
 - Ownership is checked on every authenticated route that takes a job ID (status, result, audio, audio link). Another user's recording returns `404`, identical to a missing one, so IDs cannot be probed.
 - Lists are filtered in the database query for regular users, not after the fact.
 - Uploads made with an API key have no owner and are visible only to administrators and service clients.
-- The admin endpoint (`/v1/admin/overview`) is limited to administrators and service clients; the **Dashboard** page to administrators.
+- The admin endpoints (`/v1/admin/overview`, `/v1/admin/logs`) are limited to administrators and service clients; the **Dashboard** and **Logs** pages to administrators.
 
 ---
 
@@ -99,6 +99,7 @@ Anyone who has the URL can fetch the audio until it expires, so do not paste it 
 - Responses use one error format and never contain stack traces. Unexpected exceptions return `500` with a generic message; the traceback is logged with the request ID.
 - Passwords and tokens are not logged. Login logs record only success or failure (and the user ID on success).
 - Every response carries `X-Request-ID`, so a user's report can be matched to the log lines of that request.
+- Log lines stored in the database for the admin log viewer are the same structured lines written to stdout, so they contain no passwords, tokens or transcript text. Query strings are not logged, so signed audio URLs never reach them.
 
 ---
 
@@ -152,6 +153,7 @@ These are accepted for the current version. Each has a suggested mitigation.
 | **PostgreSQL and Redis ports are published by Compose.** Redis has no password. | Reachable from other machines on the host's network. | Remove the `ports:` entries for `postgres` and `redis` in `docker-compose.yml`, or firewall them, outside local development. |
 | **Seed passwords live in `.env`** as plain text. | Anyone who can read the file knows the initial passwords. | Restrict file permissions; change passwords through the database after first start. |
 | **The web app signs you out on refresh.** | Convenience only. | None needed; the token lives in the browser session. |
+| **An API engine sends audio to that service.** With `STT_ENGINE=openai_compatible` and a hosted service, each piece of a recording is uploaded to it. | Recordings leave your infrastructure and are subject to the service's data terms. | Use `STT_ENGINE=faster_whisper`, or a self-hosted OpenAI-compatible server, for recordings that must stay on your servers; keep `STT_API_KEY` in `.env` only. |
 | **Uploads are not scanned.** | Validation is by extension and `ffprobe`. | Add malware scanning if untrusted users can upload. |
 
 To report a vulnerability, contact the repository owner privately rather than opening a public issue.

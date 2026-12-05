@@ -2,6 +2,7 @@
 
 Layout: DATA_DIR/jobs/<job_id>/original<.ext>  (the upload, kept for playback)
         DATA_DIR/jobs/<job_id>/audio.wav       (16 kHz mono, input to speech-to-text)
+        DATA_DIR/jobs/<job_id>/chunks/         (pieces of long audio and their checkpoints)
 """
 
 import shutil
@@ -28,6 +29,10 @@ def original_path(job_id: UUID, filename: str) -> Path:
 
 def normalized_path(job_id: UUID) -> Path:
     return job_dir(job_id) / "audio.wav"
+
+
+def chunks_dir(job_id: UUID) -> Path:
+    return job_dir(job_id) / "chunks"
 
 
 def save_upload(source: BinaryIO, destination: Path, max_bytes: int) -> int:

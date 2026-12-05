@@ -1,6 +1,6 @@
 # Audio Intelligence System
 
-Asynchronous audio transcription service with a FastAPI backend, Celery/Redis workers, PostgreSQL persistence, and a Streamlit UI. Upload recordings via the web app or REST API, transcribe them with local `faster-whisper`, inspect timestamped transcripts with synced audio playback, and export JSON or SRT.
+Asynchronous audio transcription service with a FastAPI backend, Celery/Redis workers, PostgreSQL persistence, and a Streamlit UI. Upload recordings via the web app or REST API, transcribe them with local `faster-whisper` or an OpenAI-compatible STT API, inspect timestamped transcripts with synced audio playback, and export JSON or SRT.
 
 **Stack:** Python 3.14 · FastAPI · Celery + Redis · PostgreSQL 17 · faster-whisper · ffmpeg · Streamlit
 
@@ -35,13 +35,15 @@ Stop with `docker compose down` (add `-v` to wipe the PostgreSQL volume).
 ## Key capabilities
 
 - **Async transcription pipeline:** uploads are validated synchronously (extension allow-list, streaming byte cap, `ffprobe` audio/duration check), saved to disk, and queued by job ID (`202 Accepted`).
-- **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU) and `fake` (deterministic test double).
-- **Interactive web app:** upload recordings, track per-stage progress, click any segment to seek audio via signed Range-capable URLs, search transcripts, export SRT/TXT/JSON, and view admin metrics.
+- **Long-audio support:** `ffmpeg` normalizes audio to 16 kHz mono WAV (with optional 80 Hz high-pass and EBU R128 loudness normalization, without trimming so timestamps stay exact). Recordings longer than `JOB_CHUNK_S + JOB_CHUNK_SEARCH_S` (~11 min) are split at quiet pauses into ~10-minute pieces, checkpointed per piece for crash/retry resume, and cleaned up post-transcription.
+- **Pluggable STT engines:** `faster_whisper` (CPU or local NVIDIA GPU), `openai_compatible` (Groq, OpenAI, or self-hosted Whisper APIs—no local GPU/model needed), and `fake` (deterministic test double). Capabilities are published at `GET /v1/capabilities` so the UI and upload validator share one source of truth.
+- **Quality checks:** completed transcripts are flagged (without failing the job) for empty output, excessive silence, low word count, low segment confidence, repetition loops, or language mismatch.
+- **Interactive web app:** upload recordings, track per-stage progress, click any segment to seek audio via signed Range-capable URLs, search transcripts, export SRT/TXT/JSON, and view admin metrics and structured DB logs.
 - **Auth & roles:** salted `scrypt` passwords, HS256 Bearer tokens for users (`user` / `admin`), and `X-API-Key` for service clients. Regular users see only their own jobs; other users' job IDs return `404`.
 
 ## API quick example
 
-Full interactive docs are at `/docs`.
+Full interactive docs are at `/docs` and exported in [docs/openapi.json](docs/openapi.json).
 
 ```bash
 # 1. Authenticate
@@ -74,10 +76,10 @@ make worker     # Celery worker (or `make worker-gpu` for local CUDA)
 make frontend   # Streamlit UI (:8501)
 ```
 
-Run tests and linting (backend tests use SQLite + `fake` engine):
+Run tests and linting (backend tests use SQLite + `fake` engine; frontend tests mock HTTP calls):
 
 ```bash
-make test       # unit tests (excludes slow real-model tests)
+make test       # backend + frontend suites (excludes slow real-model tests)
 make lint       # ruff check + format check
 ```
 
@@ -85,18 +87,19 @@ make lint       # ruff check + format check
 
 ```text
 backend/
-  api/            FastAPI routes (auth, transcriptions, admin)
+  api/            FastAPI routes (auth, transcriptions, capabilities, admin)
   db/             SQLAlchemy 2 models, sessions, startup seeding
-  engines/        Transcriber protocol, faster-whisper, fake
-  pipeline/       ffprobe/ffmpeg audio prep, runner, SRT
+  engines/        Transcriber protocol, faster-whisper, OpenAI-compatible, fake
+  pipeline/       ffprobe/ffmpeg audio prep, pause-aligned chunking, runner, quality, SRT
   worker/         Celery app and retry-aware task wrapper
   config.py       pydantic-settings configuration
+  logsink.py      Database log sink for admin log viewer
   security.py     scrypt hashing, JWTs, HMAC media links, Principal dependency
   schemas.py      Pydantic v2 API contracts
   main.py         App factory, X-Request-ID middleware, unified error handler
 frontend/         Streamlit client (talks to REST API only)
-tests/            Unit and integration suites
-docs/             Architecture, API, configuration, development, operations and security guides
+tests/            Independent backend (unit/api/integration) and frontend suites
+docs/             Architecture, API, configuration, development, operations and security guides; OpenAPI schema
 ```
 
 ## Documentation
@@ -115,4 +118,4 @@ docs/             Architecture, API, configuration, development, operations and 
 - **Local file storage:** `./data` is mounted as a shared volume between API and worker; multi-host deployments require shared/object storage.
 - **Browser session state:** Streamlit stores the auth token in session state, so a page refresh signs out.
 - **Containers run on CPU:** Docker images omit CUDA libraries; run `make worker-gpu` on the host for GPU transcription.
-- **Planned:** long-audio chunking, CI workflow, and transcript Q&A with `[mm:ss]` citations.
+- **Planned:** parallel chunk transcription across workers, CI workflow, and transcript Q&A with `[mm:ss]` citations (staged on `feature/rag`).

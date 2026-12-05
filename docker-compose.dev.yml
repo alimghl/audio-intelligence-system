@@ -1,0 +1,30 @@
+# Development overrides: source code is mounted from your machine and reloaded on save,
+# so there is no rebuild after every change. Start with `make dev`.
+#
+# - api:      uvicorn --reload restarts on any change under backend/
+# - worker:   restarts on any change under backend/ (Celery has no reload of its own)
+# - frontend: Streamlit reruns the page on save
+#
+# Rebuild (`make dev` does it) only when dependencies change in pyproject.toml / uv.lock.
+
+services:
+  api:
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /code/backend
+    volumes:
+      - ./backend:/code/backend
+
+  worker:
+    command: >
+      watchfiles --filter python
+      "celery -A backend.worker.celery_app:celery_app worker --loglevel=INFO --concurrency=1"
+      /code/backend
+    volumes:
+      - ./backend:/code/backend
+
+  frontend:
+    command: >
+      streamlit run frontend/app.py --server.address=0.0.0.0 --server.port=8501
+      --server.runOnSave=true
+    volumes:
+      - ./frontend:/code/frontend
+      - ./.streamlit:/code/.streamlit

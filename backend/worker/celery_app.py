@@ -1,5 +1,7 @@
+from contextlib import suppress
+
 from celery import Celery
-from celery.signals import setup_logging
+from celery.signals import setup_logging, worker_ready
 
 from backend.config import get_settings
 from backend.observability import configure_logging
@@ -24,4 +26,15 @@ celery_app.conf.update(
 @setup_logging.connect
 def _setup_logging(**_: object) -> None:
     """Celery calls this instead of configuring its own logging."""
-    configure_logging()
+    configure_logging(service="worker")
+
+
+@worker_ready.connect
+def _prune_old_logs(**_: object) -> None:
+    """Housekeeping when a worker starts: drop log rows past the retention period."""
+    from backend.logsink import prune_logs
+
+    settings = get_settings()
+    if settings.log_to_db:
+        with suppress(Exception):  # the table may not exist yet on a brand-new database
+            prune_logs(settings.log_retention_days)

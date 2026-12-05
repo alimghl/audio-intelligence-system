@@ -43,6 +43,9 @@ class FakeTranscriber:
             language=language or "en",
             duration=round(duration, 3),
             engine=EngineInfo(name=self.name, model="fake", device="cpu", compute_type="none"),
+            detected_language=language or "en",
+            language_probability=1.0,
+            speech_s=round(duration, 3),
         )
 
     def _duration(self, path: Path) -> float:

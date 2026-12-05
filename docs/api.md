@@ -7,6 +7,9 @@ The REST API is served by FastAPI. This page is the human-readable guide; the ma
 | Swagger UI (try requests in the browser) | `http://localhost:8000/docs` |
 | ReDoc | `http://localhost:8000/redoc` |
 | OpenAPI 3.1 JSON | `http://localhost:8000/openapi.json` |
+| OpenAPI file in the repository | [openapi.json](openapi.json), refreshed with `make openapi` |
+
+Every operation in the contract has a summary, a description that ends with the roles allowed to call it, its documented error responses (all with the [error body](#errors)), and examples for the main request and response bodies. Operation IDs are the Python function names (for example `create_transcription`), so generated clients get readable method names. Import the file into Postman, or feed it to an SDK generator such as `openapi-generator`.
 
 ## Contents
 
@@ -19,6 +22,7 @@ The REST API is served by FastAPI. This page is the human-readable guide; the ma
   - [Health and identity](#health-and-identity)
   - [Auth](#auth)
   - [Transcriptions](#transcriptions)
+  - [Capabilities](#capabilities)
   - [Admin](#admin)
 - [Complete example](#complete-example)
 
@@ -85,8 +89,8 @@ All errors, whatever the cause, use one JSON shape:
 | `404` | `not_found` | Unknown route or ID, or a recording that belongs to someone else |
 | `409` | `conflict` | The transcript was requested before the job finished |
 | `413` | `payload_too_large` | The upload exceeds `MAX_UPLOAD_MB` |
-| `415` | `unsupported_media_type` | File extension is not accepted |
-| `422` | `validation_error` | Invalid input, unreadable audio, audio longer than the limit |
+| `415` | `unsupported_media_type` | File extension is not accepted by the configured speech model |
+| `422` | `validation_error` | Invalid input, unreadable audio, audio longer than the limit, a language the model does not support |
 | `503` | `service_unavailable` | The job queue could not be reached |
 | `500` | `error` | Unexpected server error. Details are in the logs, never in the response. |
 
@@ -120,10 +124,14 @@ While a job is processing, `stage` moves through these values and `progress` (0 
 
 | `stage` | Work | `progress` after it completes |
 |---|---|---|
-| `normalize` | Convert the audio to 16 kHz mono WAV | 0.10 |
+| `normalize` | Clean up the audio and convert it to 16 kHz mono WAV | 0.08 |
+| `split` | Divide long audio into pieces of about `JOB_CHUNK_S` seconds, cut in pauses | 0.10 |
 | `load_model` | Load the speech model (the first run on a machine downloads it) | 0.15 |
-| `transcribe` | Run speech-to-text | 0.95 |
+| `transcribe` | Run speech-to-text, piece by piece | 0.92 |
+| `postprocess` | Join the pieces and tidy the transcript | 0.95 |
 | `save` | Store the segments | 1.00 |
+
+For a recording split into several pieces, `stage` names the piece being transcribed, for example `transcribe:3/12`, and `progress` advances as each piece finishes. Short recordings stay in one piece and report plain `transcribe`.
 
 `stage_timings` holds the seconds each finished stage took.
 
@@ -219,11 +227,11 @@ Upload an audio file and start a transcription job.
 | Field | Required | Description |
 |---|---|---|
 | `file` | yes | The audio file. |
-| `language` | no | Two or three lowercase letters, for example `en`. Leave it out, or empty, to detect the language automatically. |
+| `language` | no | Two or three lowercase letters, for example `en`, from the languages in [`GET /v1/capabilities`](#get-v1capabilities). Leave it out, or empty, to detect the language automatically. English-only models (`*.en`) cannot detect the language and require `en`. |
 
-**Accepted extensions:** `.aac`, `.flac`, `.m4a`, `.mp3`, `.mp4`, `.oga`, `.ogg`, `.opus`, `.wav`, `.webm` and `.wma`.
+**Accepted extensions:** the `formats` listed by [`GET /v1/capabilities`](#get-v1capabilities). With the Whisper models these are `.aac`, `.flac`, `.m4a`, `.mp3`, `.oga`, `.ogg`, `.opus`, `.wav`, `.webm` and `.wma`. Video files such as `.mp4` are refused: uploading a whole video only to discard the picture wastes bandwidth. Extract the audio first, for example `ffmpeg -i talk.mp4 -vn talk.m4a`.
 
-**Checks, in order:** the extension, the `language` format, the declared size, then, while the file streams to disk, the size limit; then the file is inspected with `ffprobe` to confirm it contains audio and to measure its duration. A file that fails any check is discarded.
+**Checks, in order:** the extension, the `language` format and whether the model supports it, the declared size, then, while the file streams to disk, the size limit; then the file is inspected with `ffprobe` to confirm it contains audio and to measure its duration. A file that fails any check is discarded.
 
 ```bash
 curl -s -X POST http://localhost:8000/v1/transcriptions \
@@ -244,8 +252,8 @@ curl -s -X POST http://localhost:8000/v1/transcriptions \
 |---|---|
 | `401` | Missing or invalid credentials |
 | `413` | File larger than `MAX_UPLOAD_MB` (500 MB by default) |
-| `415` | Extension not accepted. The message lists the accepted ones. |
-| `422` | `language` is not an ISO code; the file is not readable audio, has no audio stream or is empty; the audio is longer than `MAX_DURATION_S` (3 hours by default) |
+| `415` | Extension not accepted by the speech model. The message lists the accepted ones. |
+| `422` | `language` is not an ISO code or not supported by the model (the message names the model); no `language` with a model that cannot detect it; the file is not readable audio, has no audio stream or is empty; the audio is longer than `MAX_DURATION_S` (3 hours by default) |
 | `503` | The queue is unavailable. The job is recorded as `FAILED` and the upload can be retried. |
 
 #### `GET /v1/transcriptions`
@@ -269,11 +277,14 @@ Users see their own jobs; administrators and service clients see all.
       "duration_s": 88.4,
       "owner": "demo",
       "owner_name": "Demo User",
+      "needs_review": false,
       "created_at": "2026-12-03T09:41:07.512Z"
     }
   ]
 }
 ```
+
+`needs_review` is `true` when the finished transcript has [quality flags](#quality-flags).
 
 #### `GET /v1/transcriptions/{job_id}`
 
@@ -290,12 +301,24 @@ Everything known about one job.
   "owner_name": "Demo User",
   "created_at": "2026-12-03T09:41:07.512Z",
   "stage": null,
-  "stage_timings": { "normalize": 1.41, "load_model": 0.0, "transcribe": 16.9, "save": 0.05 },
+  "stage_timings": { "normalize": 1.41, "split": 0.01, "load_model": 0.0, "transcribe": 16.9, "postprocess": 0.01, "save": 0.05 },
   "size_bytes": 1412099,
   "language": "en",
   "attempts": 1,
   "error": null,
-  "finished_at": "2026-12-03T09:41:25.088Z"
+  "finished_at": "2026-12-03T09:41:25.088Z",
+  "quality": {
+    "flags": [],
+    "metrics": {
+      "words": 212,
+      "words_per_min": 144.1,
+      "speech_ratio": 0.93,
+      "mean_logprob": -0.24,
+      "low_confidence_share": 0.03,
+      "detected_language": "en",
+      "language_probability": 0.99
+    }
+  }
 }
 ```
 
@@ -305,6 +328,7 @@ Everything known about one job.
 | `attempts` | How many times a worker has started the job; more than 1 means a retry happened |
 | `error` | Reason for a failure or a pending retry; `null` otherwise |
 | `owner`, `owner_name` | The uploader. `null` for uploads made with an API key. |
+| `quality` | The automatic checks on the finished transcript (see [Quality flags](#quality-flags)); `null` until the job is `DONE` |
 
 **Errors:** `401`, `404` (unknown ID or someone else's job), `422` (ID is not a UUID).
 
@@ -333,7 +357,7 @@ The finished transcript.
     { "id": 0, "start": 0.0, "end": 4.2, "text": "Thanks for calling, how can I help?", "avg_logprob": -0.21 },
     { "id": 1, "start": 4.2, "end": 7.9, "text": "Hi, I'd like to change my booking.", "avg_logprob": -0.17 }
   ],
-  "chunks": []
+  "quality": { "flags": [], "metrics": { "words": 212, "words_per_min": 144.1 } }
 }
 ```
 
@@ -341,8 +365,24 @@ The finished transcript.
 |---|---|
 | `segments[].start`, `end` | Seconds from the beginning of the original audio |
 | `segments[].avg_logprob` | The model's confidence for the segment. Closer to 0 is more confident; strongly negative values deserve a second look. |
-| `engine` | The model and device that produced the transcript. `device` is `cpu` or `cuda` for the local engine. |
-| `chunks` | Reserved for the planned question-answering feature. Always empty today. |
+| `engine` | The model and device that produced the transcript. `device` is `cpu` or `cuda` for the local engine; for an OpenAI-compatible API it is `api` and `compute_type` is the API's host name. |
+| `quality` | The same report as on the job (shortened above) |
+
+##### Quality flags
+
+A job can finish successfully and still produce a transcript that is not useful, for example when the wrong language was chosen. Each finished transcript is checked, and anything suspicious is reported in `quality.flags`. A flag never fails the job.
+
+| `code` | `severity` | Raised when |
+|---|---|---|
+| `empty_transcript` | `error` | Nothing was recognised |
+| `mostly_silence` | `warning` | Almost none of the audio contains speech |
+| `too_few_words` | `warning` | Very few words for the length of the audio |
+| `low_confidence` | `warning` | Many lines the model was unsure of |
+| `repetitive_output` | `warning` | The same line repeated over and over |
+| `language_mismatch` | `warning` | A language was chosen, but the model is confident the audio is in another one |
+| `language_uncertain` | `warning` | Automatic language detection was not confident |
+
+Each flag also has a `message` written for people, for example "You selected Hindi, but the audio sounds like English (93% sure)". `quality.metrics` holds the numbers the flags are derived from.
 
 **`format=srt` response `200`** (`Content-Type: application/x-subrip`, sent as an attachment named after the upload, e.g. `call-recording.srt`)
 
@@ -385,6 +425,28 @@ Streams the audio for a signed link. **No other credentials are needed; the sign
 
 ---
 
+### Capabilities
+
+#### `GET /v1/capabilities`
+
+What the configured speech model accepts. Any authenticated caller. Clients should build their file and language pickers from this response; the upload endpoint enforces exactly the same lists, and the service's own limits are combined with the model's, taking the stricter of the two.
+
+```json
+{
+  "engine": "faster_whisper",
+  "model": "small",
+  "formats": [".aac", ".flac", ".m4a", ".mp3", ".oga", ".ogg", ".opus", ".wav", ".webm", ".wma"],
+  "languages": [{ "code": "en", "name": "English" }, { "code": "es", "name": "Spanish" }],
+  "auto_detect": true,
+  "max_upload_mb": 500,
+  "max_duration_s": 10800
+}
+```
+
+The `languages` list is shortened here. English-only models (`STT_MODEL=small.en` and the like) return only English and `"auto_detect": false`. The answer comes from settings, so no model needs to be loaded.
+
+---
+
 ### Admin
 
 #### `GET /v1/admin/overview`
@@ -418,7 +480,14 @@ Usage across all users. Administrators and service clients only; regular users r
       "storage_bytes": 400000000,
       "last_upload_at": "2026-12-03T09:41:07.512Z"
     }
-  ]
+  ],
+  "flagged": 3,
+  "flag_counts": { "low_confidence": 2, "language_mismatch": 1 },
+  "retried": 1,
+  "realtime_factor": 7.4,
+  "speed_device": "cpu",
+  "p95_processing_s": 48.2,
+  "log_errors_24h": 0
 }
 ```
 
@@ -430,6 +499,46 @@ Usage across all users. Administrators and service clients only; regular users r
 | `daily` | The last 14 days (UTC), oldest first, including days with no uploads |
 | `languages` | The six most common languages and their job counts |
 | `per_user` | One row per account, busiest first |
+| `flagged`, `flag_counts` | Finished jobs with [quality flags](#quality-flags), and how often each flag was raised |
+| `retried` | Jobs that needed more than one attempt |
+| `realtime_factor` | Seconds of audio transcribed per second of processing, counting only jobs that ran on `speed_device`; `null` before any job has finished |
+| `speed_device` | The device (`cpu`, `cuda` or `api`) of the most recent finished job. CPU and GPU speeds differ by an order of magnitude, so they are never averaged together. |
+| `p95_processing_s` | 95th-percentile processing time |
+| `log_errors_24h` | Error-level log lines in the last 24 hours |
+
+#### `GET /v1/admin/logs`
+
+Recent log lines from the API and the worker, newest first. Administrators and service clients only. Lines are stored only while `LOG_TO_DB` is on, and lines older than `LOG_RETENTION_DAYS` are deleted when the API or a worker starts.
+
+| Query parameter | Default | Description |
+|---|---|---|
+| `level` | `info` | Minimum level: `debug`, `info`, `warning`, `error` or `critical` |
+| `service` | all | `api` or `worker` |
+| `job_id` | all | Only lines about this job |
+| `q` | none | Text in the event name, or an exact request ID |
+| `limit` | `100` | 1 to 500 |
+| `before_id` | none | Only lines older than this ID, for paging |
+
+```json
+{
+  "items": [
+    {
+      "id": 812,
+      "ts": "2026-12-03T09:41:25.081Z",
+      "level": "info",
+      "service": "worker",
+      "logger": "backend.pipeline.runner",
+      "event": "job_done",
+      "request_id": null,
+      "job_id": "56e27db9-19fc-4915-9e93-f2426debfa4a",
+      "data": { "segments": 32, "audio_s": 88.4, "took_s": 17.4 }
+    }
+  ],
+  "next_before_id": 812
+}
+```
+
+To load older lines, pass `next_before_id` as `before_id`. It is `null` when there is nothing older.
 
 ---
 

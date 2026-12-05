@@ -31,10 +31,12 @@ _CHIP = "#6B7185"
 
 # key, title, what happens
 _STAGES = [
-    ("upload", "Uploaded", "File received and checked with ffprobe"),
-    ("normalize", "Preparing audio", "Converting to 16 kHz mono for speech recognition"),
-    ("load_model", "Loading speech model", "Instant once loaded; the very first run downloads it"),
-    ("transcribe", "Transcribing", "Whisper is turning speech into timestamped lines"),
+    ("upload", "Uploaded", "Audio file received and validated"),
+    ("normalize", "Preparing audio", "Cleaning up audio levels and format"),
+    ("split", "Splitting long audio", "Splitting into pieces at pauses if the recording is long"),
+    ("load_model", "Loading speech model", "Initializing the speech recognition engine"),
+    ("transcribe", "Transcribing", "Turning speech into timestamped lines"),
+    ("postprocess", "Cleaning transcript", "Tidying formatting and fixing timing overlaps"),
     ("save", "Saving transcript", "Storing every line with its start and end time"),
 ]
 STAGE_LABELS = {key: title for key, title, _ in _STAGES}
@@ -110,11 +112,16 @@ def _processing(job_id: str) -> None:
 
 def _stepper(job: dict) -> str:
     timings = job["stage_timings"] or {}
+    # Long audio reports its piece as "transcribe:3/12".
+    current, _, part = (job["stage"] or "").partition(":")
     items = []
     for key, title, description in _STAGES:
         if key == "upload" or key in timings:
             state, mark = "done", icon("check", 15, 3, color="#FFFFFF")
-        elif key == job["stage"]:
+        elif key == current:
+            if part:
+                done, _, total = part.partition("/")
+                description = f"Piece {done} of {total}. {description}"
             failed = job["status"] == "FAILED"
             state, mark = (
                 ("failed", icon("alert", 15, color="#F04438"))
@@ -159,7 +166,22 @@ def _transcript(job: dict) -> None:
     except ApiError as exc:
         st.error(exc.message)
         return
+    _quality_notice(result.get("quality"))
     transcript_player.render(result["segments"], audio_url, result["duration"], height=660)
+
+
+def _quality_notice(quality: dict | None) -> None:
+    """Explain why a finished transcript should be double-checked, in plain words."""
+    flags = (quality or {}).get("flags") or []
+    if not flags:
+        return
+    worst = "error" if any(flag["severity"] == "error" for flag in flags) else "warning"
+    items = "".join(f"<li>{escape(flag['message'])}</li>" for flag in flags)
+    st.html(
+        f'<div class="notice notice--{worst}"><div class="notice__title">'
+        f"{icon('alert', 15, color='currentColor')}This transcript needs a closer look</div>"
+        f"<ul>{items}</ul></div>"
+    )
 
 
 # ---------- right panel ----------

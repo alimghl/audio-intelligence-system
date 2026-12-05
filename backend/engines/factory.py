@@ -25,4 +25,9 @@ def get_transcriber() -> Transcriber:
                 download_root=str(settings.hf_home / "hub") if settings.hf_home else None,
             )
         case "openai_compatible":
-            raise NotImplementedError("STT_ENGINE=openai_compatible is not implemented yet")
+            from backend.engines.openai_compatible_engine import (
+                OpenAICompatibleTranscriber,
+                api_config,
+            )
+
+            return OpenAICompatibleTranscriber(api_config(settings))

@@ -1,17 +1,14 @@
 [project]
 name = "audio-intelligence-system"
-version = "0.1.0"
-description = "Async audio transcription pipeline with timestamped, RAG-ready output"
+version = "0.2.0"
+description = "Async audio transcription pipeline with timestamped transcripts"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "celery[redis]>=5.7.0",
     "fastapi>=0.165.0",
-    "fastembed>=0.9.1",
     "faster-whisper>=1.2.1",
     "httpx>=0.29.0",
-    "openai>=3.62.2",
-    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.10",

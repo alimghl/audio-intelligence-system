@@ -20,8 +20,18 @@ from common import (
     stat,
 )
 
+_DEVICE_LABELS = {"cpu": "CPU", "cuda": "GPU", "api": "API"}
+FLAG_LABELS = {
+    "empty_transcript": "No speech recognised",
+    "too_few_words": "Too few words",
+    "mostly_silence": "Mostly silence",
+    "language_mismatch": "Wrong language chosen",
+    "language_uncertain": "Language uncertain",
+    "low_confidence": "Low confidence",
+    "repetitive_output": "Repetitive output",
+}
 _STATUS_FILTER = {"All statuses": None, "Ready": "DONE", "Processing": "PROCESSING",
-                  "Queued": "QUEUED", "Failed": "FAILED"}  # fmt: skip
+                  "Queued": "QUEUED", "Failed": "FAILED", "Needs review": "REVIEW"}  # fmt: skip
 _ROW_LIMIT = 25
 _ROW_WIDTHS = [3.2, 2.2, 1.5, 1, 1.4]
 
@@ -47,6 +57,7 @@ def render() -> None:
         st.rerun()
 
     _metrics(data)
+    _health(data)
     left, right = st.columns([2, 1], gap="medium")
     with left, st.container(key="card_dash_trend"):
         section_title("Uploads per day", "Last 14 days")
@@ -100,6 +111,30 @@ def _metrics(data: dict) -> None:
     st.html('<div class="stats stats--6">' + "".join(cards) + "</div>")
 
 
+def _health(data: dict) -> None:
+    """Second row: signals that something needs attention."""
+    speed = f"{data['realtime_factor']}×" if data["realtime_factor"] else "–"
+    device = _DEVICE_LABELS.get(data.get("speed_device") or "")
+    cards = [
+        stat("Flagged transcripts", str(data["flagged"]), "worth a second look"),
+        stat("Retried jobs", str(data["retried"]), "needed more than one attempt"),
+        stat("Speed", speed, "audio time per processing time", chip=device),
+        stat("Slowest 5%", short_duration(data["p95_processing_s"]), "95th percentile"),
+        stat("Errors, 24 h", str(data["log_errors_24h"]), "see the Logs page"),
+    ]
+    st.html('<div class="stats stats--5">' + "".join(cards) + "</div>")
+    if data["flag_counts"]:
+        with st.container(key="card_dash_flags"):
+            section_title("Quality flags", "Why finished transcripts were flagged")
+            st.html(
+                "".join(
+                    f'<span class="chip"><span class="flagdot"></span>'
+                    f"{escape(FLAG_LABELS.get(code, code))} · {count}</span> "
+                    for code, count in data["flag_counts"].items()
+                )
+            )
+
+
 def _users_table(rows: list[dict]) -> str:
     body = "".join(
         "<tr>"
@@ -139,7 +174,10 @@ def _recordings(jobs: list[dict]) -> None:
         job
         for job in jobs
         if (chosen_user == "All users" or job["owner"] == chosen_user)
-        and (wanted is None or job["status"] == wanted)
+        and (
+            wanted is None
+            or (job.get("needs_review") if wanted == "REVIEW" else job["status"] == wanted)
+        )
     ]
     if not rows:
         st.html('<div class="empty-nav">No recordings match these filters.</div>')
@@ -164,11 +202,20 @@ def _recordings(jobs: list[dict]) -> None:
                 open_recording(job["job_id"])
                 st.rerun()
             owner.html(_owner_html(job))
-            status.html(pill(job["status"]))
+            status.html(pill(job["status"]) + _review_dot(job))
             length.html(f'<span class="mono">{clock(job["duration_s"])}</span>')
             when.html(f'<span class="muted">{relative(job["created_at"])}</span>')
     if len(rows) > _ROW_LIMIT:
         st.caption(f"Showing the latest {_ROW_LIMIT} of {len(rows)} recordings.")
+
+
+def _review_dot(job: dict) -> str:
+    if not job.get("needs_review"):
+        return ""
+    return (
+        ' <span class="chip" title="Quality flags raised">'
+        '<span class="flagdot"></span>Review</span>'
+    )
 
 
 def _owner_html(job: dict) -> str:

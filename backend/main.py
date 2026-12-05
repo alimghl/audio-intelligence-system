@@ -12,11 +12,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.api import admin, auth, transcriptions
+from backend.api import admin, auth, capabilities, transcriptions
+from backend.api.openapi import API_DESCRIPTION, API_SUMMARY, TAGS, errors, operation_id
 from backend.config import get_settings
 from backend.db.setup import init_db
+from backend.logsink import prune_logs
 from backend.observability import bind_context, clear_context, configure_logging, get_logger
-from backend.schemas import ErrorBody, ErrorResponse
+from backend.schemas import ErrorBody, ErrorResponse, HealthOut, WhoAmI
 from backend.security import CurrentPrincipal
 
 log = get_logger(__name__)
@@ -82,6 +84,11 @@ async def _request_context(
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    settings = get_settings()
+    if settings.log_to_db:
+        pruned = prune_logs(settings.log_retention_days)
+        if pruned:
+            log.info("logs_pruned", removed=pruned)
     yield
 
 
@@ -89,7 +96,15 @@ def create_app() -> FastAPI:
     """Build the app. A factory makes tests easy: change settings, then call create_app()."""
     configure_logging()
     settings = get_settings()
-    app = FastAPI(title="Audio Intelligence System", version="0.1.0", lifespan=_lifespan)
+    app = FastAPI(
+        title="Audio Intelligence System",
+        version="0.2.0",
+        summary=API_SUMMARY,
+        description=API_DESCRIPTION,
+        openapi_tags=TAGS,
+        generate_unique_id_function=operation_id,
+        lifespan=_lifespan,
+    )
 
     app.middleware("http")(_request_context)
     if settings.cors_origins:  # only needed for a browser SPA (e.g. React) on another origin
@@ -102,15 +117,24 @@ def create_app() -> FastAPI:
         )
     _register_error_handlers(app)
 
-    @app.get("/health", tags=["ops"])
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    @app.get("/health", tags=["ops"], summary="Liveness check")
+    def health() -> HealthOut:
+        """Returns `ok` while the API process is serving requests.
 
-    @app.get("/v1/whoami", tags=["ops"])
-    def whoami(principal: CurrentPrincipal) -> dict[str, str]:
-        return {"subject": principal.subject, "role": principal.role}
+        Roles: no authentication.
+        """
+        return HealthOut(status="ok")
+
+    @app.get("/v1/whoami", tags=["ops"], summary="Check credentials", responses=errors(401))
+    def whoami(principal: CurrentPrincipal) -> WhoAmI:
+        """Who the API thinks you are. Use it to test a token or API key.
+
+        Roles: any authenticated caller.
+        """
+        return WhoAmI(subject=principal.subject, role=principal.role)
 
     app.include_router(auth.router)
+    app.include_router(capabilities.router)
     app.include_router(admin.router)
     app.include_router(transcriptions.router)
     app.include_router(transcriptions.media_router)

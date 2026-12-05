@@ -9,26 +9,10 @@ import streamlit as st
 from api_client import ApiClient
 from icons import icon
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 ACTIVE = {"QUEUED", "PROCESSING"}
 
-LANGUAGES = {
-    "Detect automatically": None,
-    "English": "en",
-    "Urdu": "ur",
-    "Hindi": "hi",
-    "Arabic": "ar",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Italian": "it",
-    "Portuguese": "pt",
-    "Turkish": "tr",
-    "Chinese": "zh",
-}
-LANGUAGE_NAMES = {code: name for name, code in LANGUAGES.items() if code}
-
-AUDIO_TYPES = ["aac", "flac", "m4a", "mp3", "mp4", "oga", "ogg", "opus", "wav", "webm", "wma"]
+ANY_LANGUAGE = "Detect automatically"
 
 _PILL_COLOR = {"done": "#067647", "processing": "#175CD3", "queued": "#545B73", "failed": "#B42318"}
 
@@ -82,6 +66,10 @@ def go_dashboard() -> None:
     st.session_state.view = "dashboard"
 
 
+def go_logs() -> None:
+    st.session_state.view = "logs"
+
+
 def sign_out() -> None:
     for key in list(st.session_state):
         del st.session_state[key]
@@ -99,6 +87,17 @@ def list_jobs(token: str) -> list[dict[str, Any]]:
 @st.cache_data(ttl=5, show_spinner=False)
 def admin_overview(token: str) -> dict[str, Any]:
     return client().admin_overview()
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def capabilities(token: str) -> dict[str, Any]:
+    """What the speech model accepts. The upload form is built from this, not hardcoded."""
+    return client().capabilities()
+
+
+@st.cache_data(ttl=3, show_spinner=False)
+def admin_logs(token: str, level: str, service: str, job_id: str, q: str, limit: int) -> dict:
+    return client().admin_logs(level=level, service=service, job_id=job_id, q=q, limit=limit)
 
 
 @st.cache_data(ttl=600, max_entries=32, show_spinner=False)
@@ -168,7 +167,16 @@ def file_size(size: int) -> str:
 
 
 def language_name(code: str | None) -> str:
-    return LANGUAGE_NAMES.get(code or "", (code or "–").upper())
+    """Display name for a language code, taken from the backend's own list."""
+    if not code:
+        return "–"
+    try:
+        names = {
+            lang["code"]: lang["name"] for lang in capabilities(st.session_state.token)["languages"]
+        }
+    except Exception:  # a failed lookup must never break a page; fall back to the code
+        names = {}
+    return names.get(code, code.upper())
 
 
 def greeting() -> str:
@@ -186,10 +194,12 @@ def pill(status: str) -> str:
     return f'<span class="pill pill--{modifier}">{mark}{label}</span>'
 
 
-def stat(label: str, value: str, hint: str = "") -> str:
+def stat(label: str, value: str, hint: str = "", chip: str | None = None) -> str:
+    """A metric tile. `chip` adds a small tag next to the label, e.g. CPU or GPU."""
     hint_html = f'<div class="stat__hint">{escape(hint)}</div>' if hint else ""
+    chip_html = f'<span class="stat__chip">{escape(chip)}</span>' if chip else ""
     return (
-        f'<div class="stat"><div class="stat__label">{escape(label)}</div>'
+        f'<div class="stat"><div class="stat__label">{escape(label)}{chip_html}</div>'
         f'<div class="stat__value">{escape(value)}</div>{hint_html}</div>'
     )
 
