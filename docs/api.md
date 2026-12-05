@@ -357,6 +357,7 @@ The finished transcript.
     { "id": 0, "start": 0.0, "end": 4.2, "text": "Thanks for calling, how can I help?", "avg_logprob": -0.21 },
     { "id": 1, "start": 4.2, "end": 7.9, "text": "Hi, I'd like to change my booking.", "avg_logprob": -0.17 }
   ],
+  "chunks": [],
   "quality": { "flags": [], "metrics": { "words": 212, "words_per_min": 144.1 } }
 }
 ```
@@ -366,6 +367,7 @@ The finished transcript.
 | `segments[].start`, `end` | Seconds from the beginning of the original audio |
 | `segments[].avg_logprob` | The model's confidence for the segment. Closer to 0 is more confident; strongly negative values deserve a second look. |
 | `engine` | The model and device that produced the transcript. `device` is `cpu` or `cuda` for the local engine; for an OpenAI-compatible API it is `api` and `compute_type` is the API's host name. |
+| `chunks` | Reserved for the planned question-answering feature. Always empty today. |
 | `quality` | The same report as on the job (shortened above) |
 
 ##### Quality flags

@@ -8,6 +8,7 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
     DATA_DIR: /data
     HF_HOME: /models
+    FASTEMBED_CACHE_PATH: /models/fastembed
     STT_DEVICE: cpu                  # images have no CUDA libs; GPU is a local-dev option
   volumes:
     - ${DATA_DIR:-./data}:/data       # shared audio + artifacts (S3 in production)
@@ -46,7 +47,7 @@ services:
     depends_on: [api]
 
   postgres:
-    image: postgres:17
+    image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

@@ -48,6 +48,14 @@ class Segment(_TimeSpan):
     )
 
 
+class Chunk(_TimeSpan):
+    """A RAG chunk: several segments merged, ready to embed and cite."""
+
+    chunk_id: str
+    text: str
+    segment_ids: list[int] = Field(description="Ids of the segments merged into this chunk")
+
+
 class EngineInfo(BaseModel):
     """The speech model that produced a transcript."""
 
@@ -117,6 +125,7 @@ class TranscriptResult(BaseModel):
                             "avg_logprob": -0.21,
                         }
                     ],
+                    "chunks": [],
                     "quality": None,
                 }
             ]
@@ -128,6 +137,7 @@ class TranscriptResult(BaseModel):
     duration: float = Field(ge=0, description="Length of the audio in seconds")
     engine: EngineInfo
     segments: list[Segment]
+    chunks: list[Chunk] = Field(description="Reserved for search; currently always empty")
     quality: QualityReport | None = None
 
 
@@ -314,6 +324,23 @@ class TokenResponse(BaseModel):
     token_type: Literal["bearer"] = "bearer"  # noqa: S105 - OAuth2 scheme name
     expires_in: int = Field(description="Seconds until the token expires")
     user: UserOut
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+class Citation(_TimeSpan):
+    chunk_id: str
+    text: str
+    score: float
+
+
+class AskResponse(BaseModel):
+    mode: Literal["generated", "extractive"]
+    answer: str | None = Field(description="None in extractive mode (no LLM configured)")
+    citations: list[Citation]
 
 
 class ErrorBody(BaseModel):

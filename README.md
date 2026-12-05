@@ -2,7 +2,7 @@
 
 Asynchronous audio transcription service with a FastAPI backend, Celery/Redis workers, PostgreSQL persistence, and a Streamlit UI. Upload recordings via the web app or REST API, transcribe them with local `faster-whisper` or an OpenAI-compatible STT API, inspect timestamped transcripts with synced audio playback, and export JSON or SRT.
 
-**Stack:** Python 3.14 · FastAPI · Celery + Redis · PostgreSQL 17 · faster-whisper · ffmpeg · Streamlit
+**Stack:** Python 3.14 · FastAPI · Celery + Redis · PostgreSQL 17 (pgvector image) · faster-whisper · ffmpeg · Streamlit
 
 ## Quick start (Docker Compose)
 

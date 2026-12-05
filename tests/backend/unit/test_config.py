@@ -9,8 +9,10 @@ def test_cors_origins_parsed_from_comma_list(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_empty_optional_keys_become_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("STT_API_KEY", "")
-    assert Settings(_env_file=None).stt_api_key is None  # ignore a developer's own .env
+    monkeypatch.setenv("LLM_API_KEY", "")
+    settings = Settings(_env_file=None)  # ignore a developer's own .env
+    assert settings.llm_api_key is None
+    assert settings.llm_enabled is False
 
 
 def test_invalid_engine_fails_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:

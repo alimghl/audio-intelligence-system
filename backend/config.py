@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     job_chunk_search_s: int = Field(default=60, ge=0)  # how far a cut may move to find silence
     job_max_retries: int = 3
 
+    # RAG
+    embed_model: str = "BAAI/bge-small-en-v1.5"
+    llm_base_url: str | None = None  # any OpenAI-compatible chat API; no built-in provider
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = None
+
     @field_validator("cors_origins", "stt_api_languages", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
@@ -110,6 +116,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def llm_enabled(self) -> bool:
+        return bool(self.llm_base_url and self.llm_api_key and self.llm_model)
 
 
 @lru_cache

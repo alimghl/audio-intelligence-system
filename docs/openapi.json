@@ -1223,6 +1223,48 @@
         "title": "CapabilitiesOut",
         "description": "What this deployment accepts. Clients should build their pickers from this."
       },
+      "Chunk": {
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Start",
+            "description": "Seconds from the start of the original audio"
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "End",
+            "description": "Seconds from the start of the original audio"
+          },
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "segment_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Segment Ids",
+            "description": "Ids of the segments merged into this chunk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "chunk_id",
+          "text",
+          "segment_ids"
+        ],
+        "title": "Chunk",
+        "description": "A RAG chunk: several segments merged, ready to embed and cite."
+      },
       "DailyUsage": {
         "properties": {
           "date": {
@@ -2041,6 +2083,14 @@
             "type": "array",
             "title": "Segments"
           },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/Chunk"
+            },
+            "type": "array",
+            "title": "Chunks",
+            "description": "Reserved for search; currently always empty"
+          },
           "quality": {
             "anyOf": [
               {
@@ -2058,12 +2108,14 @@
           "language",
           "duration",
           "engine",
-          "segments"
+          "segments",
+          "chunks"
         ],
         "title": "TranscriptResult",
         "description": "Full pipeline result: returned by GET /result?format=json.",
         "examples": [
           {
+            "chunks": [],
             "duration": 182.4,
             "engine": {
               "compute_type": "float16",
