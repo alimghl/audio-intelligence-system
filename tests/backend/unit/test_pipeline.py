@@ -57,8 +57,6 @@ def test_process_job_runs_every_stage(tmp_path: Path) -> None:
     assert job.duration_s == pytest.approx(7, abs=0.05)
     assert list(job.stage_timings) == [
         "normalize",
-        "split",
-        "load_model",
         "transcribe",
         "postprocess",
         "save",
@@ -195,6 +193,8 @@ def test_long_audio_is_transcribed_in_pieces_cut_at_pauses(tmp_path: Path) -> No
 
     job = _load(job_id)
     assert job.status == JobStatus.DONE
+    assert "split" in job.stage_timings
+    assert "load_model" not in job.stage_timings
     assert len(engine.calls) == 3  # ceil(150 / 60)
     lengths = [duration for duration, _ in engine.calls]
     assert 47 <= lengths[0] <= 48  # cut inside the pause at 47-48 s, not at the even 50 s

@@ -164,7 +164,7 @@ class JobDetail(JobSummary):
 
     stage: str | None = Field(
         default=None,
-        description="Pipeline stage now running or last run: normalize, split, load_model, "
+        description="Pipeline stage now running or last run: normalize, split (long audio only), "
         "transcribe, postprocess or save. Long audio reports the piece being transcribed, "
         "e.g. transcribe:3/12",
     )
@@ -245,6 +245,10 @@ class CapabilitiesOut(BaseModel):
     auto_detect: bool = Field(description="Whether the language can be left for the model to find")
     max_upload_mb: int = Field(description="Largest accepted upload, in MB")
     max_duration_s: int = Field(description="Longest accepted recording, in seconds")
+    chunk_threshold_s: int = Field(
+        default=660,
+        description="Recordings longer than this (in seconds) are split into pause-aligned chunks",
+    )
 
 
 class LogEntry(BaseModel):

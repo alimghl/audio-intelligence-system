@@ -8,6 +8,7 @@ import transcript_player
 from api_client import ApiError
 from common import (
     ACTIVE,
+    capabilities,
     client,
     clock,
     file_size,
@@ -28,13 +29,13 @@ from views.upload import upload_dialog
 
 _POLL_SECONDS = 2
 _CHIP = "#6B7185"
+_DEFAULT_CHUNK_THRESHOLD_S = 660
 
 # key, title, what happens
 _STAGES = [
     ("upload", "Uploaded", "Audio file received and validated"),
     ("normalize", "Preparing audio", "Cleaning up audio levels and format"),
     ("split", "Splitting long audio", "Splitting into pieces at pauses if the recording is long"),
-    ("load_model", "Loading speech model", "Initializing the speech recognition engine"),
     ("transcribe", "Transcribing", "Turning speech into timestamped lines"),
     ("postprocess", "Cleaning transcript", "Tidying formatting and fixing timing overlaps"),
     ("save", "Saving transcript", "Storing every line with its start and end time"),
@@ -110,12 +111,29 @@ def _processing(job_id: str) -> None:
         st.warning(f"Hit a temporary problem and will retry shortly: {job['error']}")
 
 
+def _chunk_threshold_s() -> int:
+    token = st.session_state.get("token")
+    if not token:
+        return _DEFAULT_CHUNK_THRESHOLD_S
+    try:
+        return int(capabilities(token).get("chunk_threshold_s", _DEFAULT_CHUNK_THRESHOLD_S))
+    except ApiError:
+        return _DEFAULT_CHUNK_THRESHOLD_S
+
+
 def _stepper(job: dict) -> str:
     timings = job["stage_timings"] or {}
     # Long audio reports its piece as "transcribe:3/12".
     current, _, part = (job["stage"] or "").partition(":")
+    show_split = (
+        current == "split"
+        or "split" in timings
+        or (job.get("duration_s") or 0) > _chunk_threshold_s()
+    )
     items = []
     for key, title, description in _STAGES:
+        if key == "split" and not show_split:
+            continue
         if key == "upload" or key in timings:
             state, mark = "done", icon("check", 15, 3, color="#FFFFFF")
         elif key == current:

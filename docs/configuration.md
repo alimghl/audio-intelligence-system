@@ -52,7 +52,7 @@ SEED_USERS='[{"username": "admin", "password": "a-long-password", "role": "admin
 | `role` | no | `user` (default) or `admin` |
 | `full_name` | no | Up to 128 characters, shown in the web app |
 
-**Important:** seeding only creates users that do not exist yet. **Editing a password or role in `SEED_USERS` later has no effect on an account that already exists.** To change an existing password, see [Changing a password](security.md#changing-a-password).
+**Seeding only creates missing accounts.** Editing `SEED_USERS` later does not change an existing account; see [Changing a password](security.md#changing-a-password).
 
 ## Infrastructure
 
@@ -70,7 +70,7 @@ Compose replaces `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `HF_HOME` and `STT_DEV
 |---|---|---|
 | `STT_ENGINE` | `faster_whisper` | `faster_whisper` runs Whisper on this machine; `openai_compatible` sends the audio to any OpenAI-compatible transcription API (see [below](#speech-to-text-over-an-openai-compatible-api)); `fake` returns a fixed transcript without a model and is intended for tests. |
 | `STT_MODEL` | `small` | Whisper model name, for example `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Larger models are more accurate and slower. `small` (~480 MB) is preloaded during `docker compose build`; other models download on first use. English-only variants (`small.en` and so on) accept only English and cannot detect the language; the web app and the upload endpoint follow automatically (see [`GET /v1/capabilities`](api.md#get-v1capabilities)). |
-| `STT_DEVICE` | `auto` | `auto` uses a GPU when available and falls back to the CPU, `cpu` forces the CPU, `cuda` requires a GPU and fails if it cannot be used. Containers always run on the CPU. |
+| `STT_DEVICE` | `auto` | `auto` uses a GPU when available and falls back to the CPU, `cpu` forces the CPU, `cuda` requires a GPU and fails if it cannot be used. Containers always run on the CPU; see [GPU](development.md#using-a-local-nvidia-gpu). |
 | `STT_COMPUTE_TYPE` | `auto` | Numeric precision. `auto` selects `int8` on CPU and `int8_float16` on GPU. An unsupported choice falls back to that default with a warning. |
 | `STT_BATCH_SIZE` | `4` | Audio segments processed together. Higher values use more memory and can be faster. If a GPU runs out of memory, the job is retried; lower this value to avoid it. |
 | `HF_HOME` | unset | Model cache. Models are stored under `<HF_HOME>/hub`. Compose and `.env.example` use `./models` so containers and local runs share downloads. |
@@ -114,7 +114,7 @@ Model IDs change over time; list what your key can use with `GET {STT_API_BASE_U
 |---|---|---|
 | `MAX_UPLOAD_MB` | `500` | Largest accepted upload. Enforced while the file streams in. The web app has its own matching limit (`maxUploadSize` in `.streamlit/config.toml`); raise both together. |
 | `MAX_DURATION_S` | `10800` | Longest accepted recording in seconds (3 hours). |
-| `JOB_MAX_RETRIES` | `3` | Retries after a temporary failure, so up to four attempts in total. Delays are 10 s, 20 s, 40 s and so on, up to 5 minutes. |
+| `JOB_MAX_RETRIES` | `3` | Retries after a temporary failure, so up to four attempts in total. See [retries](architecture.md#retries-and-errors). |
 
 ## Docker Compose host ports
 

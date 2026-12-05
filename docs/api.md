@@ -40,7 +40,7 @@ Every operation in the contract has a summary, a description that ends with the 
 
 ## Authentication
 
-Every endpoint needs credentials except `GET /health`, `POST /v1/auth/login` and signed audio links (`/v1/media/...`, where the signature is the credential). Send one of the following.
+Every endpoint needs credentials except the [public routes](security.md#who-can-call-what). Send one of the following.
 
 | Scheme | Header | For |
 |---|---|---|
@@ -120,16 +120,7 @@ stateDiagram-v2
 | `DONE` | The transcript is ready. |
 | `FAILED` | The job will not complete. `error` says why. |
 
-While a job is processing, `stage` moves through these values and `progress` (0 to 1) advances when each stage finishes:
-
-| `stage` | Work | `progress` after it completes |
-|---|---|---|
-| `normalize` | Clean up the audio and convert it to 16 kHz mono WAV | 0.08 |
-| `split` | Divide long audio into pieces of about `JOB_CHUNK_S` seconds, cut in pauses | 0.10 |
-| `load_model` | Load the speech model (the first run on a machine downloads it) | 0.15 |
-| `transcribe` | Run speech-to-text, piece by piece | 0.92 |
-| `postprocess` | Join the pieces and tidy the transcript | 0.95 |
-| `save` | Store the segments | 1.00 |
+While a job is processing, `stage` names the [pipeline stage](architecture.md#pipeline) running now (`normalize`, `split` for long audio only, `transcribe`, `postprocess`, `save`) and `progress` (0 to 1) advances as each one finishes.
 
 For a recording split into several pieces, `stage` names the piece being transcribed, for example `transcribe:3/12`, and `progress` advances as each piece finishes. Short recordings stay in one piece and report plain `transcribe`.
 
@@ -301,7 +292,7 @@ Everything known about one job.
   "owner_name": "Demo User",
   "created_at": "2026-12-03T09:41:07.512Z",
   "stage": null,
-  "stage_timings": { "normalize": 1.41, "split": 0.01, "load_model": 0.0, "transcribe": 16.9, "postprocess": 0.01, "save": 0.05 },
+  "stage_timings": { "normalize": 1.41, "transcribe": 16.9, "postprocess": 0.01, "save": 0.05 },
   "size_bytes": 1412099,
   "language": "en",
   "attempts": 1,
@@ -419,7 +410,7 @@ Returns a short-lived signed URL to the audio, for players that cannot send an `
 
 #### `GET /v1/media/{job_id}/audio?expires=...&signature=...`
 
-Streams the audio for a signed link. **No other credentials are needed; the signature is the credential**, so treat the URL like a password until it expires. The response is served inline and supports HTTP `Range` requests, so players can seek in long recordings.
+Streams the audio for a signed link; the [signature is the credential](security.md#signed-audio-links). The response is served inline and supports HTTP `Range` requests, so players can seek in long recordings.
 
 **Errors:** `403` if the signature is wrong or the link has expired, `404` if the job or file no longer exists.
 
@@ -439,11 +430,12 @@ What the configured speech model accepts. Any authenticated caller. Clients shou
   "languages": [{ "code": "en", "name": "English" }, { "code": "es", "name": "Spanish" }],
   "auto_detect": true,
   "max_upload_mb": 500,
-  "max_duration_s": 10800
+  "max_duration_s": 10800,
+  "chunk_threshold_s": 660
 }
 ```
 
-The `languages` list is shortened here. English-only models (`STT_MODEL=small.en` and the like) return only English and `"auto_detect": false`. The answer comes from settings, so no model needs to be loaded.
+The `languages` list is shortened here. English-only models (`STT_MODEL=small.en` and the like) return only English and `"auto_detect": false`. `chunk_threshold_s` is the length above which a recording is split into pieces (`JOB_CHUNK_S + JOB_CHUNK_SEARCH_S`). The answer comes from settings, so no model needs to be loaded.
 
 ---
 
@@ -508,7 +500,7 @@ Usage across all users. Administrators and service clients only; regular users r
 
 #### `GET /v1/admin/logs`
 
-Recent log lines from the API and the worker, newest first. Administrators and service clients only. Lines are stored only while `LOG_TO_DB` is on, and lines older than `LOG_RETENTION_DAYS` are deleted when the API or a worker starts.
+Recent log lines from the API and the worker, newest first. Administrators and service clients only. See [logs](operations.md#in-the-web-app) for what is stored.
 
 | Query parameter | Default | Description |
 |---|---|---|

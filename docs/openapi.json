@@ -4,7 +4,7 @@
     "title": "Audio Intelligence System",
     "summary": "Upload call recordings and get timestamped transcripts back.",
     "description": "Speech-to-text as a service. Upload an audio file, poll the job, then download the\ntranscript as JSON (segments with timestamps and quality flags) or as SRT subtitles.\n\n## Authentication\n\nEvery endpoint except `GET /health`, `POST /v1/auth/login` and signed media links needs\ncredentials. Send **one** of:\n\n| Scheme | Header | Who uses it |\n|---|---|---|\n| Bearer token | `Authorization: Bearer <token>` | People. Get a token from `POST /v1/auth/login`. |\n| API key | `X-API-Key: <key>` | Trusted services and scripts. The key is set by `API_KEY`. |\n\nIf both are sent, the Bearer token wins. Missing or invalid credentials return `401`.\n\n## Roles\n\n| Role | How you get it | What it can see |\n|---|---|---|\n| `user` | Bearer token of a regular account | Only the recordings this user uploaded |\n| `admin` | Bearer token of an administrator account | All recordings, `/v1/admin/*` |\n| `service` | `X-API-Key` | All recordings, `/v1/admin/*` |\n\nA recording that belongs to someone else returns `404`, exactly like one that does not\nexist, so ids cannot be probed. Calling an admin endpoint without an admin role returns\n`403`.\n\n## Errors\n\nEvery error has the same JSON body, whatever the status code:\n\n```json\n{\"error\": {\"code\": \"not_found\", \"message\": \"Transcription not found\"}}\n```\n\n`code` is stable and safe to branch on; `message` is readable and safe to show to users.\n\n## Request ids\n\nEach response carries an `X-Request-ID` header. Send your own (letters, digits and `-`,\nup to 64 characters) to trace a request through the API and worker logs.",
-    "version": "0.2.1"
+    "version": "0.3.0"
   },
   "paths": {
     "/health": {
@@ -1208,6 +1208,12 @@
             "type": "integer",
             "title": "Max Duration S",
             "description": "Longest accepted recording, in seconds"
+          },
+          "chunk_threshold_s": {
+            "type": "integer",
+            "title": "Chunk Threshold S",
+            "description": "Recordings longer than this (in seconds) are split into pause-aligned chunks",
+            "default": 660
           }
         },
         "type": "object",
@@ -1441,7 +1447,7 @@
               }
             ],
             "title": "Stage",
-            "description": "Pipeline stage now running or last run: normalize, split, load_model, transcribe, postprocess or save. Long audio reports the piece being transcribed, e.g. transcribe:3/12"
+            "description": "Pipeline stage now running or last run: normalize, split (long audio only), transcribe, postprocess or save. Long audio reports the piece being transcribed, e.g. transcribe:3/12"
           },
           "stage_timings": {
             "additionalProperties": {

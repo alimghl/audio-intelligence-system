@@ -61,8 +61,6 @@ def test_full_flow_from_upload_to_subtitles(
     assert detail["progress"] == 1.0
     assert set(detail["stage_timings"]) == {
         "normalize",
-        "split",
-        "load_model",
         "transcribe",
         "postprocess",
         "save",

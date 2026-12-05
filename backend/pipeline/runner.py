@@ -1,8 +1,9 @@
 """Runs one transcription job through its stages and records progress in the database.
 
-Stages: normalize (with pre-processing) -> split -> load_model -> transcribe -> postprocess
--> save. Long audio is transcribed piece by piece with a checkpoint after each piece, so a
-retry resumes instead of starting over. New work is added here as a further stage.
+Stages: normalize (with pre-processing) -> [split when longer than chunk threshold] ->
+transcribe (including model load) -> postprocess -> save. Long audio is transcribed piece by
+piece with a checkpoint after each piece, so a retry resumes instead of starting over. New work
+is added here as a further stage.
 """
 
 import shutil
@@ -30,8 +31,7 @@ log = get_logger(__name__)
 # Share of the progress bar each stage completes when it finishes.
 _PROGRESS_AFTER = {
     "normalize": 0.08,
-    "split": 0.10,
-    "load_model": 0.15,
+    "split": 0.12,
     "transcribe": 0.92,
     "postprocess": 0.95,
     "save": 1.0,
@@ -69,22 +69,28 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
             preprocess=settings.audio_preprocess,
         )
 
-    with _stage(job_id, "split", timings):
-        energies, duration = chunking.frame_energies(wav)
-        spans = chunking.plan_chunks(
-            energies,
-            duration,
-            target_s=settings.job_chunk_s,
-            search_s=settings.job_chunk_search_s,
-        )
-    log.info("audio_split", pieces=len(spans), lengths_s=[round(s.duration) for s in spans])
+    threshold_s = settings.job_chunk_s + settings.job_chunk_search_s
+    duration = chunking.wav_duration(wav)
+    if duration > threshold_s:
+        with _stage(job_id, "split", timings):
+            energies, duration = chunking.frame_energies(wav)
+            spans = chunking.plan_chunks(
+                energies,
+                duration,
+                target_s=settings.job_chunk_s,
+                search_s=settings.job_chunk_search_s,
+            )
+        log.info("audio_split", pieces=len(spans), lengths_s=[round(s.duration) for s in spans])
+    else:
+        spans = [chunking.ChunkSpan(0, 0.0, round(duration, 3))]
 
     engine = transcriber or get_transcriber()
-    with _stage(job_id, "load_model", timings):
-        engine.load()  # instant once loaded; the first run may download the model
-
+    start_progress = _PROGRESS_AFTER["split" if "split" in timings else "normalize"]
     with _stage(job_id, "transcribe", timings):
-        raw = _transcribe_pieces(job_id, engine, wav, spans, language_hint)
+        engine.load()  # instant once loaded; the first run may download the model
+        raw = _transcribe_pieces(
+            job_id, engine, wav, spans, language_hint, start_progress=start_progress
+        )
 
     with _stage(job_id, "postprocess", timings):
         segments, cleanup = postprocess.clean_segments(raw.segments)
@@ -129,12 +135,14 @@ def _transcribe_pieces(
     wav: Path,
     spans: list[chunking.ChunkSpan],
     language_hint: str | None,
+    *,
+    start_progress: float = _PROGRESS_AFTER["normalize"],
 ) -> Transcription:
     """Transcribe each piece, reusing checkpoints from earlier attempts, and stitch them."""
     folder = storage.chunks_dir(job_id)
     folder.mkdir(parents=True, exist_ok=True)
     total_s = max(spans[-1].end, 0.001)
-    start_progress, end_progress = _PROGRESS_AFTER["load_model"], _PROGRESS_AFTER["transcribe"]
+    end_progress = _PROGRESS_AFTER["transcribe"]
     language = language_hint
     pieces: list[tuple[chunking.ChunkSpan, Transcription]] = []
     resumed = 0

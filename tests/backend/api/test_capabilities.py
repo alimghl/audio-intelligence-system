@@ -92,6 +92,7 @@ def test_capabilities_endpoint_describes_the_deployment(
     assert {"code": "hi", "name": "Hindi"} in body["languages"]
     assert body["auto_detect"] is True
     assert body["max_upload_mb"] == 500
+    assert body["chunk_threshold_s"] == 660
 
 
 def test_english_only_model_is_reported_to_clients(
