@@ -20,6 +20,7 @@ from backend.logsink import prune_logs
 from backend.observability import bind_context, clear_context, configure_logging, get_logger
 from backend.schemas import ErrorBody, ErrorResponse, HealthOut, WhoAmI
 from backend.security import CurrentPrincipal
+from backend.storage import check_storage_dirs
 
 log = get_logger(__name__)
 
@@ -83,8 +84,13 @@ async def _request_context(
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
-    init_db()
     settings = get_settings()
+    try:
+        check_storage_dirs()
+    except PermissionError as exc:
+        log.error("storage_not_writable", data_dir=str(settings.data_dir), error=str(exc))
+        raise
+    init_db()
     if settings.log_to_db:
         pruned = prune_logs(settings.log_retention_days)
         if pruned:
@@ -98,7 +104,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="Audio Intelligence System",
-        version="0.2.0",
+        version="0.2.1",
         summary=API_SUMMARY,
         description=API_DESCRIPTION,
         openapi_tags=TAGS,
