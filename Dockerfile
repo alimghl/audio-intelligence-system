@@ -19,6 +19,11 @@ RUN apt-get update \
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
+ARG PRELOAD_STT_MODEL=small
+RUN mkdir -p /opt/models \
+ && if [ -n "$PRELOAD_STT_MODEL" ]; then \
+      python -c "from faster_whisper.utils import download_model; download_model('${PRELOAD_STT_MODEL}', output_dir='/opt/models/${PRELOAD_STT_MODEL}')"; \
+    fi
 COPY backend ./backend
 RUN mkdir -p /data /models && chown appuser /data /models
 ENV DATA_DIR=/data HF_HOME=/models STT_DEVICE=cpu

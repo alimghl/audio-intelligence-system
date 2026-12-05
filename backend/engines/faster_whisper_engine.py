@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 from faster_whisper.transcribe import Segment as WhisperSegment
+from faster_whisper.utils import download_model
 
 from backend.engines.base import Transcription
 from backend.engines.device import DeviceChoice, resolve_device
@@ -23,6 +24,7 @@ log = get_logger(__name__)
 
 _SAMPLE_RATE = 16_000
 _CUDA_LIBS = ("libcublas.so.12",)
+PRELOADED_MODELS_DIR = Path("/opt/models")
 
 
 def check_cuda_libs() -> None:
@@ -129,14 +131,30 @@ class FasterWhisperTranscriber:
             cpu = resolve_device("cpu", "auto")
             return cpu, self._build(cpu)
 
+    def _resolve_model_source(self) -> tuple[str, str | None]:
+        """Prefer an already-cached model, then the image-preloaded dir, else download."""
+        if self._download_root:
+            try:
+                cached = download_model(
+                    self._model_name, cache_dir=self._download_root, local_files_only=True
+                )
+                return cached, self._download_root
+            except Exception:  # noqa: S110 - cache miss; fall back to preloaded or download
+                pass
+        preloaded = PRELOADED_MODELS_DIR / self._model_name
+        if (preloaded / "model.bin").is_file():
+            return str(preloaded), None
+        return self._model_name, self._download_root
+
     def _build(self, choice: DeviceChoice) -> WhisperModel:
         """Load the model and run it once on silence, surfacing GPU problems now."""
         started = time.perf_counter()
+        model_source, download_root = self._resolve_model_source()
         model = WhisperModel(
-            self._model_name,
+            model_source,
             device=choice.device,
             compute_type=choice.compute_type,
-            download_root=self._download_root,
+            download_root=download_root,
         )
         silence = np.zeros(_SAMPLE_RATE, dtype=np.float32)
         warmup, _ = model.transcribe(silence, language="en", beam_size=1, vad_filter=False)
