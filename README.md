@@ -118,4 +118,4 @@ docs/             Architecture, API, configuration, development, operations and 
 - **Local file storage:** `./data` is mounted as a shared volume between API and worker; multi-host deployments require shared/object storage.
 - **Browser session state:** Streamlit stores the auth token in session state, so a page refresh signs out.
 - **Containers run on CPU:** Docker images omit CUDA libraries; run `make worker-gpu` on the host for GPU transcription.
-- **Planned:** parallel chunk transcription across workers, CI workflow, and transcript Q&A with `[mm:ss]` citations.
+- **Planned:** parallel chunk transcription across workers, CI workflow, and transcript Q&A with `[mm:ss]` citations (staged on `feature/rag`).

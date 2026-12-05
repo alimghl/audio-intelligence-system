@@ -240,7 +240,6 @@ def get_result(
         duration=job.duration_s or 0.0,
         engine=EngineInfo.model_validate(job.engine),
         segments=segments,
-        chunks=[],
         quality=_quality(job),
     )
 

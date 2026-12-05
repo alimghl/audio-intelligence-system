@@ -2,7 +2,7 @@
 
 Stages: normalize (with pre-processing) -> split -> load_model -> transcribe -> postprocess
 -> save. Long audio is transcribed piece by piece with a checkpoint after each piece, so a
-retry resumes instead of starting over. Indexing for Q&A will slot in as a further stage.
+retry resumes instead of starting over. New work is added here as a further stage.
 """
 
 import shutil

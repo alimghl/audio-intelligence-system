@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project
 COPY backend ./backend
 RUN mkdir -p /data /models && chown appuser /data /models
-ENV DATA_DIR=/data HF_HOME=/models ORT_DISABLE_TELEMETRY=1 STT_DEVICE=cpu
+ENV DATA_DIR=/data HF_HOME=/models STT_DEVICE=cpu
 USER appuser
 EXPOSE 8000
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

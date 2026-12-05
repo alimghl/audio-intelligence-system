@@ -14,7 +14,6 @@ Settings are validated when the application starts. An invalid value (for exampl
 - [Limits and job handling](#limits-and-job-handling)
 - [Docker Compose host ports](#docker-compose-host-ports)
 - [Web app](#web-app)
-- [Reserved settings](#reserved-settings)
 - [Production checklist](#production-checklist)
 
 ---
@@ -136,16 +135,6 @@ Set on the `frontend` service in `docker-compose.yml`; override them when runnin
 |---|---|---|
 | `API_URL` | `http://localhost:8000` | Address the web app server uses to call the API. In Compose: `http://api:8000`. |
 | `PUBLIC_API_URL` | same as `API_URL` | Address the **browser** uses to fetch audio from signed links. It must be reachable from the user's machine, so in Compose it is `http://localhost:${API_PORT}`. Set it to the public API address when deploying elsewhere. |
-
-## Reserved settings
-
-These are defined for features that are planned but not built yet. Setting them has no effect today.
-
-| Variable | Default | Planned use |
-|---|---|---|
-| `EMBED_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model for question answering |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | set in `backend/config.py`, unset, unset | The language model for answers to questions about a transcript |
-| `FASTEMBED_CACHE_PATH`, `ORT_DISABLE_TELEMETRY` | `./models/fastembed`, `1` | Embedding model cache and telemetry switch |
 
 ## Production checklist
 
