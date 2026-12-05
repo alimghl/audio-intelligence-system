@@ -1,10 +1,12 @@
+import sys
 from contextlib import suppress
 
 from celery import Celery
 from celery.signals import setup_logging, worker_ready
 
 from backend.config import get_settings
-from backend.observability import configure_logging
+from backend.observability import configure_logging, get_logger
+from backend.storage import check_storage_dirs
 
 TRANSCRIBE_TASK = "transcriptions.process"
 
@@ -30,11 +32,21 @@ def _setup_logging(**_: object) -> None:
 
 
 @worker_ready.connect
-def _prune_old_logs(**_: object) -> None:
-    """Housekeeping when a worker starts: drop log rows past the retention period."""
+def _on_worker_ready(**_: object) -> None:
+    """Verify writable storage and prune old DB logs when a worker starts."""
     from backend.logsink import prune_logs
 
     settings = get_settings()
+    try:
+        check_storage_dirs(include_hf_home=True)
+    except PermissionError as exc:
+        get_logger(__name__).error(
+            "storage_not_writable",
+            data_dir=str(settings.data_dir),
+            hf_home=str(settings.hf_home) if settings.hf_home else None,
+            error=str(exc),
+        )
+        sys.exit(1)
     if settings.log_to_db:
         with suppress(Exception):  # the table may not exist yet on a brand-new database
             prune_logs(settings.log_retention_days)

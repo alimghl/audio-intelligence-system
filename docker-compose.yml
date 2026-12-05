@@ -21,7 +21,10 @@ services:
   storage-init:
     build: { context: ., target: backend }
     user: root
-    command: ["sh", "-c", "mkdir -p /data/jobs /models && chown appuser:appuser /data /data/jobs /models"]
+    command: ["python", "-m", "backend.storage", "--as-user", "appuser"]
+    environment:
+      DATA_DIR: /data
+      HF_HOME: /models
     volumes:
       - ${DATA_DIR:-./data}:/data
       - ${HF_HOME:-./models}:/models
