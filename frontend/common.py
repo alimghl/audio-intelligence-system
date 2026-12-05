@@ -9,7 +9,7 @@ import streamlit as st
 from api_client import ApiClient
 from icons import icon
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 ACTIVE = {"QUEUED", "PROCESSING"}
 
 ANY_LANGUAGE = "Detect automatically"
