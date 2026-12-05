@@ -28,7 +28,7 @@ docker compose up -d --build
 
 Sign in using an account from `SEED_USERS` (`.env.example` ships `admin` and `demo` with placeholder passwords).
 
-> **First run:** the default `small` Whisper model (~480 MB) is downloaded into `./models` on the first transcription job and cached for subsequent runs.
+> **First run:** the default `small` Whisper model (~480 MB) is preloaded during `docker compose up -d --build`, so the first transcription job starts immediately; other models download into `./models` on first use.
 
 Stop with `docker compose down` (add `-v` to wipe the PostgreSQL volume).
 

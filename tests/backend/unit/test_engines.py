@@ -271,3 +271,40 @@ def test_a_failing_language_check_never_fails_the_transcription(tmp_path: Path) 
     assert len(result.segments) == 1
     assert result.detected_language is None
     assert result.language_probability is None
+
+
+def test_resolve_model_source_uses_preloaded_when_cache_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preloaded = tmp_path / "opt_models"
+    (preloaded / "small").mkdir(parents=True)
+    (preloaded / "small" / "model.bin").write_bytes(b"weights")
+    monkeypatch.setattr(fw, "PRELOADED_MODELS_DIR", preloaded)
+
+    def miss(*args: object, **kwargs: object) -> str:
+        raise FileNotFoundError("not cached")
+
+    monkeypatch.setattr(fw, "download_model", miss)
+
+    engine = fw.FasterWhisperTranscriber(model="small", download_root=str(tmp_path / "hub"))
+    assert engine._resolve_model_source() == (str(preloaded / "small"), None)
+
+    other = fw.FasterWhisperTranscriber(model="medium", download_root=str(tmp_path / "hub"))
+    assert other._resolve_model_source() == ("medium", str(tmp_path / "hub"))
+
+
+def test_resolve_model_source_prefers_populated_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preloaded = tmp_path / "opt_models"
+    (preloaded / "small").mkdir(parents=True)
+    (preloaded / "small" / "model.bin").write_bytes(b"weights")
+    monkeypatch.setattr(fw, "PRELOADED_MODELS_DIR", preloaded)
+
+    cached_dir = str(
+        tmp_path / "hub" / "models--Systran--faster-whisper-small" / "snapshots" / "abc"
+    )
+    monkeypatch.setattr(fw, "download_model", lambda *a, **kw: cached_dir)
+
+    engine = fw.FasterWhisperTranscriber(model="small", download_root=str(tmp_path / "hub"))
+    assert engine._resolve_model_source() == (cached_dir, str(tmp_path / "hub"))
