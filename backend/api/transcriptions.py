@@ -1,3 +1,29 @@
+"""Transcription endpoints: upload audio, follow the job, and fetch the transcript and audio.
+
+The API side of a job. It validates and stores uploads, records the job and queues it; the
+worker does the transcription (backend/worker/tasks.py -> backend/pipeline/runner.py).
+Route docstrings are published as the endpoint descriptions in Swagger and docs/openapi.json,
+so they are written for API users; developer notes go in comments.
+
+Routes (prefix /v1/transcriptions unless noted):
+    create_transcription  POST   ""                 Upload a file and queue a job (202)
+    list_transcriptions   GET    ""                 Recent jobs; users see only their own
+    get_transcription     GET    /{id}              Status, stage, progress, timings, quality
+    get_result            GET    /{id}/result       Transcript as JSON or SRT, once DONE
+    get_audio             GET    /{id}/audio        Original upload as a download
+    get_audio_link        GET    /{id}/audio-link   Signed one-hour URL for audio players
+    get_signed_audio      GET    /v1/media/{id}/audio  Audio for a signed URL, no login
+
+Helpers:
+    enqueue               Send the job_id to the worker queue (replaced in tests)
+    _visible_job          Load a job the caller may see, else 404
+    _audio_file           File response for a job's original upload
+    _summary              Job row -> list item
+    _quality              Stored quality JSON -> QualityReport
+    _supported_languages  Language hint for error messages
+    _too_large            The 413 error for oversized uploads
+"""
+
 import mimetypes
 import re
 import time
@@ -89,9 +115,14 @@ def create_transcription(
 
     Roles: any authenticated caller. The job belongs to the signed-in user.
     """
+    # Entry point of every transcription: validate -> save and probe -> create job -> enqueue.
+    # All checks run here, before queuing, so a bad file is refused at once and never
+    # reaches the worker. The work itself happens later in the worker (backend/worker/tasks.py).
+
+    # 1. Check the request against the same capabilities the web app reads, so both agree.
     settings = get_settings()
     caps = effective_capabilities(settings)
-    filename = Path(file.filename or "").name
+    filename = Path(file.filename or "").name  # keep the base name only; never a path
     if Path(filename).suffix.lower() not in caps.formats:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -115,6 +146,8 @@ def create_transcription(
     if file.size is not None and file.size > caps.max_upload_mb * 1024 * 1024:
         raise _too_large(caps.max_upload_mb)
 
+    # 2. Stream the file to disk (stopping at the size limit), then ask ffprobe whether it
+    #    is really audio and how long it is. On any failure the job folder is deleted.
     job_id = uuid4()
     bind_context(job_id=str(job_id))
     destination = storage.original_path(job_id, filename)
@@ -136,6 +169,7 @@ def create_transcription(
             f"the limit is {caps.max_duration_s / 60:.0f} min",
         )
 
+    # 3. Record the job as QUEUED before enqueuing, so the worker always finds its row.
     job = Job(
         id=job_id,
         owner_id=principal.user_id,
@@ -147,6 +181,8 @@ def create_transcription(
     session.add(job)
     session.commit()
 
+    # 4. Send only the job_id to Redis; the database stays the source of truth. If the
+    #    queue is down, mark the job FAILED (so it does not wait forever) and return 503.
     try:
         enqueue(job_id)
     except Exception as exc:
@@ -305,6 +341,10 @@ def get_signed_audio(
 
 
 def _audio_file(job: Job, *, inline: bool = False) -> FileResponse:
+    """Return the job's original upload, played in the browser (inline) or downloaded.
+
+    Raises 404 when the file is gone from storage even though the job still exists.
+    """
     path = storage.original_path(job.id, job.filename)
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Audio file is no longer available")
@@ -325,6 +365,7 @@ def _visible_job(session: Session, job_id: UUID, principal: Principal) -> Job:
 
 
 def _summary(job: Job) -> JobSummary:
+    """Build the short list item for a job; needs_review is true when it has quality flags."""
     return JobSummary(
         job_id=job.id,
         filename=job.filename,
@@ -339,6 +380,7 @@ def _summary(job: Job) -> JobSummary:
 
 
 def _quality(job: Job) -> QualityReport | None:
+    """Turn the quality JSON stored on the job into a report; None until the job is DONE."""
     return QualityReport.model_validate(job.quality) if job.quality else None
 
 
@@ -350,6 +392,7 @@ def _supported_languages(languages: dict[str, str]) -> str:
 
 
 def _too_large(limit_mb: int) -> HTTPException:
+    """The 413 error for an upload over MAX_UPLOAD_MB, used before and during streaming."""
     return HTTPException(
         status.HTTP_413_CONTENT_TOO_LARGE, f"File is larger than the {limit_mb} MB limit"
     )
