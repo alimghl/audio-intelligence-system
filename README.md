@@ -23,7 +23,7 @@ Details: [Pipeline](docs/architecture.md#pipeline) · [Speech engines](docs/conf
 - **Worker** (Celery) prepares the audio, transcribes it and saves the transcript.
 - **Database** (PostgreSQL) holds users, jobs, transcripts and logs.
 
-[![Architecture](docs/architecture-image.png)](docs/architecture-image.png)
+[![Architecture](docs/ais_architecture.png)](docs/ais_architecture.png)
 
 Details: [Architecture](docs/architecture.md#request-flow)
 
@@ -68,6 +68,50 @@ docker compose up -d --build
 Sign in with an account from `SEED_USERS`.
 
 Details: [Configuration](docs/configuration.md) · [Start, stop, update](docs/operations.md#starting-stopping-and-updating) · [Local development](docs/development.md#running-locally)
+
+## Choose the speech engine
+
+Transcription runs either locally or through a cloud API:
+
+| `STT_ENGINE` | Runs on | Needs |
+|---|---|---|
+| `faster_whisper` (default) | Your machine, local Whisper model | Nothing extra; `small` ships in the Docker image |
+| `openai_compatible` | A cloud or self-hosted API, e.g. Groq or OpenAI | API address, model and usually a key |
+
+**To switch:**
+
+1. Open `.env` in the project root (created from `.env.example` in Quick start). The `STT_*` lines are already there; edit them, don't add new ones.
+2. Set the values for the engine you want:
+
+   Local (default):
+
+   ```env
+   STT_ENGINE=faster_whisper
+   STT_MODEL=small
+   ```
+
+   Cloud, for example Groq:
+
+   ```env
+   STT_ENGINE=openai_compatible
+   STT_API_BASE_URL=https://api.groq.com/openai/v1
+   STT_API_MODEL=whisper-large-v3-turbo
+   STT_API_KEY=your-api-key
+   ```
+
+3. Restart the API and worker so they read the new values:
+
+   ```bash
+   docker compose up -d --force-recreate api worker
+   ```
+
+4. Check the active engine; `engine` in the answer should show your choice:
+
+   ```bash
+   curl -s http://localhost:8000/v1/capabilities -H "X-API-Key: <API_KEY from .env>"
+   ```
+
+Details: [Speech-to-text settings](docs/configuration.md#speech-to-text) · [OpenAI-compatible APIs](docs/configuration.md#speech-to-text-over-an-openai-compatible-api)
 
 ## Scaling
 

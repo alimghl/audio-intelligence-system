@@ -133,11 +133,20 @@ def encode(source: Path, destination: Path, upload_format: UploadFormat) -> Path
 
 
 class OpenAICompatibleTranscriber:
+    """The `Transcriber` used when STT_ENGINE=openai_compatible.
+
+    Flow of one call: encode the piece -> check its size -> POST it -> map the answer to our
+    segments. Every failure becomes a TransientError (the worker retries) or a PermanentError
+    (the job fails), so the retry policy in backend/worker/tasks.py works the same as for
+    the local engine.
+    """
+
     name = "openai_compatible"
 
     def __init__(self, config: ApiConfig, transport: httpx.BaseTransport | None = None) -> None:
         self._config = config
         self._host = urlsplit(config.base_url).netloc or config.base_url
+        # Self-hosted servers often need no key, so the header is sent only when one is set.
         headers = {"Authorization": f"Bearer {config.api_key}"} if config.api_key else {}
         self._client = httpx.Client(
             base_url=config.base_url.rstrip("/"),
@@ -162,10 +171,12 @@ class OpenAICompatibleTranscriber:
             raise PermanentError(f"audio file not found: {audio_path.name}")
         started = time.perf_counter()
         limit = int(self._config.max_upload_mb * 1024 * 1024)
+        # Encode into a temporary folder that is removed as soon as the upload is done.
         with tempfile.TemporaryDirectory(prefix="stt-api-") as folder:
             upload = Path(folder) / f"audio.{self._config.upload_format}"
             encode(audio_path, upload, self._config.upload_format)
             size = upload.stat().st_size
+            # Check the service's size limit here: a clear message beats an HTTP 413.
             if size > limit:
                 raise PermanentError(
                     f"audio piece is {size / 1_048_576:.1f} MB as {self._config.upload_format}, "
@@ -174,6 +185,7 @@ class OpenAICompatibleTranscriber:
                 )
             body = self._post(upload, language)
 
+        # Without segments there are no timestamps, and the transcript would be useless.
         if not isinstance(body.get("segments"), list):
             raise PermanentError(
                 f"model '{self._config.model}' at {self._host} returned no segment timestamps; "
@@ -205,6 +217,9 @@ class OpenAICompatibleTranscriber:
         )
 
     def _post(self, upload: Path, language: str | None) -> dict[str, Any]:
+        """Send one file to `POST /audio/transcriptions` and return the JSON answer."""
+        # verbose_json with segment granularity returns timestamped segments; temperature 0
+        # keeps the output deterministic. Without a language the service detects it.
         data: dict[str, str | list[str]] = {
             "model": self._config.model,
             "response_format": "verbose_json",
@@ -221,11 +236,13 @@ class OpenAICompatibleTranscriber:
                     data=data,
                     files={"file": (upload.name, handle, mime)},
                 )
+        # No answer at all (timeout, DNS, refused connection) is temporary: retry later.
         except httpx.TimeoutException as exc:
             raise TransientError(f"{self._host} did not answer in time") from exc
         except httpx.TransportError as exc:
             raise TransientError(f"cannot reach {self._host}: {exc}") from exc
         if response.is_success:
+            # A success that is not JSON means a wrong base URL or a broken service.
             try:
                 return response.json()
             except ValueError as exc:
@@ -240,12 +257,16 @@ def _error_for(response: httpx.Response, host: str) -> Exception:
     except ValueError, KeyError, TypeError:
         detail = response.text[:200] or response.reason_phrase
     status = response.status_code
+    # 401/403: a wrong or missing key; retrying would fail the same way.
     if status in (401, 403):
         return PermanentError(f"{host} rejected the credentials ({status}); check STT_API_KEY")
+    # 429: rate limit; the worker's backoff gives the quota time to reset.
     if status == 429:
         wait = response.headers.get("retry-after")
         hint = f", retry after {wait} s" if wait else ""
         return TransientError(f"{host} rate limit reached{hint}")
+    # 5xx: the service is down or overloaded; worth trying again.
     if status >= 500:
         return TransientError(f"{host} is unavailable ({status}): {detail}")
+    # Any other 4xx: the request itself is wrong (bad model ID, unsupported file); fail now.
     return PermanentError(f"{host} refused the request ({status}): {detail}")

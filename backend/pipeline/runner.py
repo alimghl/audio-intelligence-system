@@ -28,7 +28,8 @@ from backend.schemas import JobStatus, QualityReport
 
 log = get_logger(__name__)
 
-# Share of the progress bar each stage completes when it finishes.
+# Share of the progress bar each stage completes when it finishes. The web app reads
+# `progress` from the job; values must rise in stage order and end at 1.0.
 _PROGRESS_AFTER = {
     "normalize": 0.08,
     "split": 0.12,
@@ -39,7 +40,13 @@ _PROGRESS_AFTER = {
 
 
 def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
-    """Transcribe one job. Raises TransientError/PermanentError for the caller to handle."""
+    """Transcribe one job. Raises TransientError/PermanentError for the caller to handle.
+
+    Called by the Celery task in backend/worker/tasks.py, which owns the retry policy. The
+    function may run more than once for the same job (retries, a worker restart), so every
+    stage is safe to repeat.
+    """
+    # Claim the job. A redelivered job that already finished is skipped.
     with session_scope() as session:
         job = session.get(Job, job_id)
         if job is None:
@@ -59,6 +66,7 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
     wav = storage.normalized_path(job_id)
     timings: dict[str, float] = {}
 
+    # normalize: convert any upload to 16 kHz mono WAV, the one format the engines read.
     with _stage(job_id, "normalize", timings):
         info = audio.probe(source)
         # ffmpeg decodes far faster than real time; the floor covers slow disks and startup.
@@ -69,6 +77,9 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
             preprocess=settings.audio_preprocess,
         )
 
+    # split (long audio only): cut at quiet pauses into ~JOB_CHUNK_S pieces, so each piece
+    # can be checkpointed and a retry resumes. Shorter audio stays one piece and the stage
+    # is skipped, so it never shows in the web app's progress steps.
     threshold_s = settings.job_chunk_s + settings.job_chunk_search_s
     duration = chunking.wav_duration(wav)
     if duration > threshold_s:
@@ -84,6 +95,8 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
     else:
         spans = [chunking.ChunkSpan(0, 0.0, round(duration, 3))]
 
+    # transcribe: load the engine chosen by STT_ENGINE, then transcribe piece by piece.
+    # Progress continues from wherever the previous stage left it.
     engine = transcriber or get_transcriber()
     start_progress = _PROGRESS_AFTER["split" if "split" in timings else "normalize"]
     with _stage(job_id, "transcribe", timings):
@@ -92,6 +105,7 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
             job_id, engine, wav, spans, language_hint, start_progress=start_progress
         )
 
+    # postprocess: remove empty lines, known silence hallucinations and repeats; fix overlaps.
     with _stage(job_id, "postprocess", timings):
         segments, cleanup = postprocess.clean_segments(raw.segments)
         result = replace(raw, segments=segments)
@@ -105,7 +119,9 @@ def process_job(job_id: UUID, transcriber: Transcriber | None = None) -> None:
             fixed_timestamps=cleanup.fixed_timestamps,
         )
 
+    # Quality flags mark a weak transcript for review; they never fail the job.
     report = quality.assess(result, language_hint)
+    # save: store the segments and mark the job DONE.
     with _stage(job_id, "save", timings):
         _save_result(job_id, result, timings, report)
     shutil.rmtree(storage.chunks_dir(job_id), ignore_errors=True)  # checkpoints are not needed now
@@ -150,11 +166,14 @@ def _transcribe_pieces(
     for span in spans:
         if len(spans) > 1:
             _update(job_id, stage=f"transcribe:{span.index + 1}/{len(spans)}")
+        # A checkpoint from an earlier attempt with the same cut means this piece is done.
         checkpoint = folder / f"{span.index:04d}.json"
         result = chunking.load_checkpoint(checkpoint, span)
         if result is not None:
             resumed += 1
         else:
+            # Transcribe the piece (cut to a temporary WAV when there are several) and
+            # checkpoint the result before moving on.
             if len(spans) == 1:
                 piece_path = wav  # nothing to cut
             else:
@@ -175,6 +194,7 @@ def _transcribe_pieces(
 
     if resumed:
         log.info("transcription_resumed", reused_pieces=resumed, pieces=len(spans))
+    # Shift each piece's timestamps by its start time so they match the original audio.
     return chunking.merge(pieces)
 
 
@@ -233,6 +253,8 @@ def _update(job_id: UUID, **fields: object) -> None:
 def _save_result(
     job_id: UUID, result: Transcription, timings: dict[str, float], report: QualityReport
 ) -> None:
+    # Delete then insert in one transaction: a rerun replaces the segments instead of
+    # duplicating them.
     with session_scope() as session:
         session.execute(delete(SegmentRow).where(SegmentRow.job_id == job_id))
         session.add_all(

@@ -2,7 +2,7 @@
 
 How the system is built and why. Settings are in [configuration](configuration.md); running it is in [operations](operations.md).
 
-[![Architecture](architecture-image.png)](architecture-image.png)
+[![Architecture](ais_architecture.png)](ais_architecture.png)
 
 ## Components
 
