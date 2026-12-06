@@ -23,6 +23,8 @@ Details: [Pipeline](docs/architecture.md#pipeline) · [Speech engines](docs/conf
 - **Worker** (Celery) prepares the audio, transcribes it and saves the transcript.
 - **Database** (PostgreSQL) holds users, jobs, transcripts and logs.
 
+[![Architecture](docs/architecture-image.png)](docs/architecture-image.png)
+
 Details: [Architecture](docs/architecture.md#request-flow)
 
 ## Project layout
